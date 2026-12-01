@@ -601,6 +601,33 @@ _SCHEMA_SQL = """
                 FOREIGN KEY (animal_uuid) REFERENCES animals(uuid)
             );
 
+            -- Evidências no banco (D4, 30/11/2026; migration 0042). Append-only: um arquivo errado
+            -- se corrige anexando o certo. Teto de 5 MB também imposto aqui.
+            CREATE TABLE IF NOT EXISTS evidencias (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                entidade       TEXT NOT NULL,
+                entidade_id    TEXT NOT NULL,
+                tipo           TEXT NOT NULL,
+                mime           TEXT NOT NULL,
+                nome_arquivo   TEXT,
+                tamanho_bytes  INTEGER NOT NULL CHECK (tamanho_bytes > 0 AND tamanho_bytes <= 5242880),
+                sha256         TEXT NOT NULL,
+                conteudo       BLOB NOT NULL,
+                enviado_por    TEXT,
+                enviado_em     TEXT DEFAULT (datetime('now','localtime'))
+            );
+            CREATE INDEX IF NOT EXISTS idx_evidencias_entidade ON evidencias (entidade, entidade_id);
+            CREATE TRIGGER IF NOT EXISTS trg_evidencias_sem_update
+            BEFORE UPDATE ON evidencias
+            BEGIN
+                SELECT RAISE(ABORT, 'evidencias e append-only (PNIB 6.3): anexe o arquivo certo');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_evidencias_sem_delete
+            BEFORE DELETE ON evidencias
+            BEGIN
+                SELECT RAISE(ABORT, 'evidencias e append-only (PNIB 6.3): evidencia nao se apaga');
+            END;
+
             -- Movimentações entre lotes
             CREATE TABLE IF NOT EXISTS animal_movements (
                 id            INTEGER PRIMARY KEY AUTOINCREMENT,

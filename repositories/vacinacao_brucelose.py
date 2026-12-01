@@ -24,7 +24,7 @@ from services.vacinacao_brucelose import (
 )
 from services.zootecnia import get_age_months
 
-from . import eventos
+from . import eventos, evidencias
 from .conexao import _conn, _writes
 from .revisao import motivo_obrigatorio
 from .sanidade import MedicationData, _cancelar_em, _inserir_aplicacao
@@ -310,6 +310,38 @@ def obter(vacinacao_id: str) -> dict:
     if not rows:
         raise VacinacaoNaoEncontrada("Vacinação não encontrada.")
     return _com_situacao(rows)[0]
+
+
+ENTIDADE = "vacinacoes_brucelose"
+TIPO_ATESTADO = "atestado"
+
+
+@_writes
+def anexar_atestado(vacinacao_id: str, conteudo: bytes, nome_arquivo: Optional[str], usuario: str) -> dict:
+    """Guarda o atestado (PDF, JPEG ou PNG, até 5 MB) ligado ao ato, no banco (D4), com o SHA-256.
+
+    NÃO muda o estado oficial: anexar o atestado não é o registro no SDA, que só uma pessoa confirma
+    (`confirmar_registro_sda`). Ato cancelado não recebe atestado. O mesmo arquivo anexado de novo
+    devolve o que já existe (`ja_existia`). Levanta `VacinacaoNaoEncontrada`, `EstadoDaVacinacao`
+    ou `evidencias.EvidenciaInvalida`; em qualquer uma nada é gravado.
+    """
+    with _conn() as con:
+        v = _carregar(con, vacinacao_id)
+        if v["cancelada_em"]:
+            raise EstadoDaVacinacao("Esta vacinação foi cancelada: não recebe atestado.")
+        return evidencias.anexar_em(con, ENTIDADE, vacinacao_id, TIPO_ATESTADO, conteudo,
+                                    nome_arquivo, usuario, acao="anexar_atestado")
+
+
+def atestados(vacinacao_id: str) -> list[dict]:
+    """Os atestados do ato (metadados, sem os bytes), do mais recente ao mais antigo."""
+    obter(vacinacao_id)
+    return evidencias.listar(ENTIDADE, vacinacao_id, TIPO_ATESTADO)
+
+
+def arquivo_do_atestado(vacinacao_id: str, evidencia_id: int) -> Optional[dict]:
+    """Os bytes do atestado, só se ele pertence a este ato; senão `None`."""
+    return evidencias.conteudo(evidencia_id, ENTIDADE, vacinacao_id)
 
 
 def animais_da_vacinacao(vacinacao_id: str) -> list[dict]:
