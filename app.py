@@ -23,6 +23,7 @@ from services.zootecnia import get_age_display
 from services.carencia import fim_da_carencia
 from services.validade_estoque import LoteInvalido, situacao as situacao_validade
 from repositories.animais import get_animal
+from repositories.evidencias import EvidenciaInvalida
 from services.constantes import AGE_BANDS
 from services.qualidade import avaliar_pesagem
 from services.zootecnia import calculate_gmd_total
@@ -6090,6 +6091,43 @@ def _rotulo_registro_sda(v: dict) -> str:
             "sem_prazo": "⚪ Pendente no SDA (anterior a 01/01/2027: sem prazo exigido)"}.get(sit, sit)
 
 
+def _render_atestados_brucelose(vid: str, usuario: str) -> None:
+    """O atestado da vacinação, guardado no banco (D4). Anexar NÃO marca a vacinação como
+    registrada no SDA: isso continua sendo a confirmação com a referência, logo abaixo."""
+    st.markdown("**Atestado**")
+    for a in db.vacinacao_brucelose.atestados(vid):
+        st.caption(
+            f"📎 {a['nome_arquivo'] or 'sem nome'} · {'PDF' if a['mime'] == 'application/pdf' else 'imagem'} · "
+            f"{_num_br(a['tamanho_bytes'] / 1024, 0)} KB · enviado por {a['enviado_por'] or '—'} "
+            f"em {_data_br(str(a['enviado_em'] or '')[:10])} · SHA-256 {a['sha256'][:12]}…")
+        # ponytail: lê os bytes de cada atestado a cada carga da página; serve para poucos atestados
+        # por ato, trocar por download sob demanda se a lista crescer.
+        arq = db.vacinacao_brucelose.arquivo_do_atestado(vid, a["id"])
+        if arq:
+            st.download_button("⬇️ Baixar", data=arq["conteudo"], mime=a["mime"],
+                               file_name=a["nome_arquivo"] or f"atestado-{a['id']}",
+                               key=f"bru_at_dl_{vid}_{a['id']}")
+    with st.form(f"bru_at_{vid}", clear_on_submit=True):
+        arquivo = st.file_uploader(
+            "Anexar atestado (PDF, JPEG ou PNG, até 5 MB)", type=["pdf", "jpg", "jpeg", "png"],
+            key=f"bru_at_up_{vid}",
+            help="Fica guardado no banco com uma impressão digital (SHA-256) que prova que não mudou. "
+                 "Anexar não marca a vacinação como registrada no SDA.")
+        if st.form_submit_button("📎 Anexar atestado"):
+            if arquivo is None:
+                st.error("🚫 Escolha o arquivo do atestado antes de anexar.")
+            else:
+                try:
+                    r = db.vacinacao_brucelose.anexar_atestado(vid, arquivo.getvalue(), arquivo.name, usuario)
+                except (db.VacinacaoInvalida, EvidenciaInvalida) as e:
+                    st.error(f"🚫 {e}")
+                else:
+                    st.session_state["bru_msg"] = (
+                        "📎 Esse arquivo já estava anexado a esta vacinação." if r["ja_existia"]
+                        else "📎 Atestado anexado.", [])
+                    st.rerun()
+
+
 def _render_tab_brucelose_sda():
     st.info("O AgroTop **não registra no SDA**: guarda o ato de vacinação e a ficha dos animais para o "
             "veterinário lançar lá. Para vacinações a partir de **01/01/2027** o atestado só vale se "
@@ -6124,6 +6162,7 @@ def _render_tab_brucelose_sda():
                 "Brinco": a["brinco"], "Identificador oficial": a["identificador_oficial"] or "—",
                 "Registro genealógico": a["registro_genealogico"] or "—"} for a in ficha]),
                 use_container_width=True, hide_index=True)
+            _render_atestados_brucelose(vid, usuario)
             if v["status_oficial"] == "excecao":
                 st.caption(f"Justificativa: {v.get('justificativa_excecao') or '—'}")
             if v["status_oficial"] != "pendente_sda":
