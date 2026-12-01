@@ -1,5 +1,5 @@
 # Snapshot do schema de PRODUÇÃO (Supabase/Postgres, schema `public`)
-# Extraído em 2026-11-10 por tools/dump_schema_nuvem.py
+# Extraído em 2026-11-30 por tools/dump_schema_nuvem.py
 #
 # Propósito: tornar a divergência entre nuvem e DDL local VISÍVEL em
 # diff de git, e servir de referência para tests/test_schema.py.
@@ -230,6 +230,17 @@ evento_sincronizacao.conferido_por
 evento_sincronizacao.ocorrido_em
 evento_sincronizacao.registrado_em
 evento_sincronizacao.created_at
+evidencias.id
+evidencias.entidade
+evidencias.entidade_id
+evidencias.tipo
+evidencias.mime
+evidencias.nome_arquivo
+evidencias.tamanho_bytes
+evidencias.sha256
+evidencias.conteudo
+evidencias.enviado_por
+evidencias.enviado_em
 feeding_checks.id
 feeding_checks.plan_id
 feeding_checks.lote_id
