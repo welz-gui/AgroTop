@@ -572,9 +572,7 @@ class TestNegocioPostgres(_ExecutaEmPostgres):
                 property_id=str(prop), vacinado_em=(HOJE - timedelta(days=1)).isoformat(),
                 animal_ids=[f], produto="B19", veterinario_nome="Dra. CI"))["id"]
 
-            pdf = b"%PDF-1.4
-" + bytes(range(256)) * 8 + b"%%EOF
-"
+            pdf = b"%PDF-1.4" + bytes(range(256)) * 8 + b"%%EOF"
             r = vacinacao_brucelose.anexar_atestado(vid, pdf, "atestado.pdf", "CI")
             assert r["ja_existia"] is False and r["mime"] == "application/pdf", r
 
@@ -600,3 +598,30 @@ class TestNegocioPostgres(_ExecutaEmPostgres):
                     raise AssertionError(f"gatilho append-only aceitou: {sql}")
             """
         )
+
+
+class TestCenariosDePostgresCompilam(unittest.TestCase):
+    """Roda sempre, inclusive sem Postgres: monta o código de cada cenário e o compila.
+
+    Esse código só executa num subprocesso contra o Postgres do CI, então um erro de digitação nele
+    (como uma quebra de linha dentro de um literal, que já aconteceu) só aparecia lá, minutos depois e
+    num passo que roda depois da suíte inteira. Aqui aparece na hora, em qualquer máquina.
+    """
+
+    def test_todo_cenario_compila(self):
+        capturados = {}
+        for classe in (TestDialetoPostgres, TestNegocioPostgres):
+            class _Captura(classe):
+                def _executar(self, codigo):
+                    capturados[f"{type(self).__mro__[1].__name__}.{self._testMethodName}"] = codigo
+
+            nomes = [n for n in dir(classe) if n.startswith("test_")]
+            self.assertTrue(nomes, classe.__name__)
+            for nome in nomes:
+                getattr(_Captura(nome), nome)()
+
+        self.assertGreaterEqual(len(capturados), 16)
+        for nome, codigo in capturados.items():
+            with self.subTest(cenario=nome):
+                # O `_executar` de verdade faz o dedent antes de rodar; aqui também.
+                compile(textwrap.dedent(codigo), nome, "exec")
