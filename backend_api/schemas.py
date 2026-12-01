@@ -228,6 +228,30 @@ class PhotoUploadInput:
     taken_date: Optional[str] = Form(None, description="Data em que a foto foi tirada")
 
 
+@dataclass
+class AtestadoUploadInput:
+    arquivo: UploadFile = File(..., description="Atestado em PDF, JPEG ou PNG, até 5 MB")
+
+
+class EvidenciaOutput(BaseModel):
+    id: int
+    sha256: str
+    mime: str
+    tamanho_bytes: int
+    ja_existia: bool
+
+
+class EvidenciaResumoOutput(BaseModel):
+    id: int
+    tipo: str
+    mime: str
+    nome_arquivo: Optional[str] = None
+    tamanho_bytes: int
+    sha256: str
+    enviado_por: Optional[str] = None
+    enviado_em: Optional[str] = None
+
+
 class PhotoUploadOutput(BaseModel):
     id: int
 

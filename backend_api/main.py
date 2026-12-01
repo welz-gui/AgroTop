@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date
 import hashlib
+from urllib.parse import quote
 import json
 import re
 from typing import Annotated, Any, Optional
@@ -31,6 +32,9 @@ from backend_api.auth import (
 from backend_api.config import ACCESS_TOKEN_EXPIRE_SECONDS
 from backend_api.idempotency import executar_idempotente
 from backend_api.schemas import (
+    AtestadoUploadInput,
+    EvidenciaOutput,
+    EvidenciaResumoOutput,
     AnimalDetail,
     AnimalSummary,
     AlertasOutput,
@@ -140,6 +144,10 @@ from repositories.sanidade import (
     get_protocols,
     get_withdrawal_end,
     get_withdrawal_end_batch,
+)
+from repositories.evidencias import (
+    LIMITE_BYTES as LIMITE_EVIDENCIA, EvidenciaGrandeDemais, EvidenciaInvalida, EvidenciaVazia,
+    TipoNaoAceito,
 )
 from repositories.vacinacao_brucelose import (
     EstadoDaVacinacao, NovaVacinacao, VacinacaoInvalida, VacinacaoNaoEncontrada,
@@ -1419,6 +1427,85 @@ def cancelar_vacinacao_brucelose(
     return executar_idempotente(
         idempotency_key, f"/vacinacoes-brucelose/{vacinacao_id}/cancelar", data.model_dump(),
         response, status.HTTP_200_OK, executar,
+    )
+
+
+def _erro_da_evidencia(exc: Exception) -> HTTPException:
+    """Traduz a recusa de um arquivo de evidência. Em todas, nada foi gravado."""
+    if isinstance(exc, EvidenciaGrandeDemais):
+        return HTTPException(status_code=413, detail=str(exc))
+    if isinstance(exc, TipoNaoAceito):
+        return HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=str(exc))
+    if isinstance(exc, EvidenciaVazia):
+        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+
+@app.post(
+    "/vacinacoes-brucelose/{vacinacao_id}/atestados",
+    response_model=EvidenciaOutput,
+    status_code=status.HTTP_201_CREATED,
+)
+def anexar_atestado_brucelose(
+    vacinacao_id: str,
+    response: Response,
+    data: Annotated[AtestadoUploadInput, Depends()],
+    user: Annotated[dict[str, Any], Depends(get_current_user)],
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+) -> dict[str, Any]:
+    """Anexa o atestado (PDF, JPEG ou PNG, até 5 MB) ao ato, guardado no banco com o SHA-256.
+
+    O tipo vem do conteúdo do arquivo, não do que o cliente declara. Anexar NÃO muda o estado
+    oficial: o registro no SDA continua sendo confirmado por uma pessoa. O mesmo arquivo de novo
+    devolve o que já existe (`ja_existia`)."""
+    # Lê no máximo o teto + 1 byte: arquivo maior é recusado sem carregar tudo na memória.
+    conteudo = data.arquivo.file.read(LIMITE_EVIDENCIA + 1)
+    nome = data.arquivo.filename
+
+    def executar() -> dict[str, Any]:
+        try:
+            return vacinacao_brucelose.anexar_atestado(
+                vacinacao_id, conteudo, nome, user.get("username", ""))
+        except EvidenciaInvalida as exc:
+            raise _erro_da_evidencia(exc)
+        except VacinacaoInvalida as exc:
+            raise _erro_da_vacinacao(exc)
+
+    return executar_idempotente(
+        idempotency_key, f"/vacinacoes-brucelose/{vacinacao_id}/atestados",
+        {"sha256": hashlib.sha256(conteudo).hexdigest(), "nome": nome or ""},
+        response, status.HTTP_201_CREATED, executar,
+    )
+
+
+@app.get("/vacinacoes-brucelose/{vacinacao_id}/atestados", response_model=list[EvidenciaResumoOutput])
+def listar_atestados_brucelose(
+    vacinacao_id: str,
+    _user: Annotated[dict[str, Any], Depends(get_current_user)],
+) -> list[dict[str, Any]]:
+    """Os atestados do ato (sem os bytes), do mais recente ao mais antigo."""
+    try:
+        return vacinacao_brucelose.atestados(vacinacao_id)
+    except VacinacaoInvalida as exc:
+        raise _erro_da_vacinacao(exc)
+
+
+@app.get("/vacinacoes-brucelose/{vacinacao_id}/atestados/{evidencia_id}")
+def baixar_atestado_brucelose(
+    vacinacao_id: str,
+    evidencia_id: int,
+    _user: Annotated[dict[str, Any], Depends(get_current_user)],
+) -> Response:
+    """O arquivo do atestado, byte a byte. Só sai pelo ato a que pertence (404 por outro)."""
+    arquivo = vacinacao_brucelose.arquivo_do_atestado(vacinacao_id, evidencia_id)
+    if arquivo is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Atestado não encontrado.")
+    nome = arquivo["nome_arquivo"] or f"atestado-{evidencia_id}"
+    ascii_nome = nome.encode("ascii", "ignore").decode() or f"atestado-{evidencia_id}"
+    return Response(
+        content=arquivo["conteudo"], media_type=arquivo["mime"],
+        headers={"Content-Disposition":
+                 f'attachment; filename="{ascii_nome}"; filename*=UTF-8\'\'{quote(nome)}'},
     )
 
 

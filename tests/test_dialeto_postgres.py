@@ -552,3 +552,51 @@ class TestNegocioPostgres(_ExecutaEmPostgres):
             assert (ev["origem_informacao"], ev["dispositivo"]) == ("web", None), dict(ev)
             """
         )
+
+    # -- evidências no banco (D4): o atestado da vacinação contra brucelose ------------------
+
+    def test_atestado_volta_byte_a_byte_nao_duplica_e_e_append_only(self):
+        """No Postgres o `bytea` volta como `memoryview`: o arquivo tem de sair igual ao que entrou."""
+        self._cenario(
+            """
+            import psycopg2
+            from repositories import vacinacao_brucelose
+            from repositories.vacinacao_brucelose import NovaVacinacao
+
+            f = "BF" + uuid.uuid4().hex[:10]
+            db.add_animal(db.AnimalData(
+                f, "Nelore", "F", (HOJE - timedelta(days=180)).isoformat(), "2026-08-01",
+                150.0, 400.0, 0.0, None, None))
+            prop = linha("SELECT property_id FROM animals WHERE id=?", (f,))["property_id"]
+            vid = vacinacao_brucelose.registrar(NovaVacinacao(
+                property_id=str(prop), vacinado_em=(HOJE - timedelta(days=1)).isoformat(),
+                animal_ids=[f], produto="B19", veterinario_nome="Dra. CI"))["id"]
+
+            pdf = b"%PDF-1.4
+" + bytes(range(256)) * 8 + b"%%EOF
+"
+            r = vacinacao_brucelose.anexar_atestado(vid, pdf, "atestado.pdf", "CI")
+            assert r["ja_existia"] is False and r["mime"] == "application/pdf", r
+
+            de_novo = vacinacao_brucelose.anexar_atestado(vid, pdf, "atestado.pdf", "CI")
+            assert (de_novo["id"], de_novo["ja_existia"]) == (r["id"], True), de_novo
+
+            arq = vacinacao_brucelose.arquivo_do_atestado(vid, r["id"])
+            assert arq["conteudo"] == pdf, "o bytea não voltou igual"
+            assert vacinacao_brucelose.arquivo_do_atestado("outra", r["id"]) is None
+
+            (item,) = vacinacao_brucelose.atestados(vid)
+            assert item["tamanho_bytes"] == len(pdf) and isinstance(item["enviado_em"], str), item
+            assert vacinacao_brucelose.obter(vid)["status_oficial"] == "pendente_sda"
+
+            for sql in ("UPDATE evidencias SET mime='text/plain' WHERE id=?",
+                        "DELETE FROM evidencias WHERE id=?"):
+                try:
+                    with db._conn() as con:
+                        con.execute(sql, (r["id"],))
+                except psycopg2.Error:
+                    pass
+                else:
+                    raise AssertionError(f"gatilho append-only aceitou: {sql}")
+            """
+        )
