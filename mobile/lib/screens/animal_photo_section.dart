@@ -10,7 +10,13 @@ import '../models.dart';
 
 typedef PhotoCapture = Future<Uint8List?> Function();
 
-Uint8List compressAnimalPhoto(Uint8List original) {
+/// Reduz e regrava em JPEG. Fotos de animal usam o padrão (1000 px); um documento fotografado
+/// (atestado) usa um lado maior para o texto continuar legível.
+Uint8List compressAnimalPhoto(
+  Uint8List original, {
+  int ladoMaximo = 1000,
+  int qualidade = 75,
+}) {
   final decoded = image_lib.decodeImage(original);
   if (decoded == null) {
     throw const FormatException('A imagem capturada é inválida.');
@@ -19,15 +25,15 @@ Uint8List compressAnimalPhoto(Uint8List original) {
   final longestSide = oriented.width > oriented.height
       ? oriented.width
       : oriented.height;
-  final resized = longestSide > 1000
+  final resized = longestSide > ladoMaximo
       ? image_lib.copyResize(
           oriented,
-          width: oriented.width >= oriented.height ? 1000 : null,
-          height: oriented.height > oriented.width ? 1000 : null,
+          width: oriented.width >= oriented.height ? ladoMaximo : null,
+          height: oriented.height > oriented.width ? ladoMaximo : null,
           interpolation: image_lib.Interpolation.average,
         )
       : oriented;
-  return Uint8List.fromList(image_lib.encodeJpg(resized, quality: 75));
+  return Uint8List.fromList(image_lib.encodeJpg(resized, quality: qualidade));
 }
 
 class AnimalPhotoSection extends StatefulWidget {

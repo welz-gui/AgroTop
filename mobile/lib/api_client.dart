@@ -775,6 +775,86 @@ class ApiClient {
         .toList(growable: false);
   }
 
+  /// Os atestados anexados ao ato (sem os bytes), do mais recente ao mais antigo.
+  Future<List<Evidencia>> listAtestados(String vacinacaoId) async {
+    final response = await _authorized(
+      (headers) => _http.get(
+        Uri.parse(
+          '$baseUrl/vacinacoes-brucelose/${Uri.encodeComponent(vacinacaoId)}/atestados',
+        ),
+        headers: headers,
+      ),
+    );
+    final body = _decode(response);
+    if (response.statusCode != 200) {
+      throw ApiException(
+        _message(body, 'Não foi possível carregar os atestados.'),
+        statusCode: response.statusCode,
+      );
+    }
+    return (body as List<dynamic>)
+        .map((e) => Evidencia.fromJson(e as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  /// Anexa o atestado (PDF, JPEG ou PNG, até 5 MB). Devolve `true` se o mesmo arquivo já estava
+  /// anexado. A chave de idempotência é a mesma nos reenvios do mesmo arquivo.
+  Future<bool> uploadAtestado(
+    String vacinacaoId, {
+    required Uint8List bytes,
+    required String filename,
+    required String idempotencyKey,
+  }) async {
+    final response = await _authorized((headers) async {
+      final request =
+          http.MultipartRequest(
+              'POST',
+              Uri.parse(
+                '$baseUrl/vacinacoes-brucelose/${Uri.encodeComponent(vacinacaoId)}/atestados',
+              ),
+            )
+            ..headers.addAll(headers)
+            ..headers['Idempotency-Key'] = idempotencyKey
+            ..files.add(
+              http.MultipartFile.fromBytes('arquivo', bytes, filename: filename),
+            );
+      return http.Response.fromStream(await _http.send(request));
+    });
+    final body = _decode(response);
+    if (response.statusCode != 201) {
+      throw ApiException(
+        _message(body, 'Não foi possível anexar o atestado.'),
+        statusCode: response.statusCode,
+      );
+    }
+    return (body as Map<String, dynamic>)['ja_existia'] as bool;
+  }
+
+  /// Os bytes de um atestado.
+  Future<Uint8List> getAtestado(String vacinacaoId, int evidenciaId) async {
+    final response = await _authorized(
+      (headers) => _http.get(
+        Uri.parse(
+          '$baseUrl/vacinacoes-brucelose/${Uri.encodeComponent(vacinacaoId)}/atestados/$evidenciaId',
+        ),
+        headers: headers,
+      ),
+    );
+    if (response.statusCode != 200) {
+      dynamic body;
+      try {
+        body = _decode(response);
+      } on ApiException {
+        body = null;
+      }
+      throw ApiException(
+        _message(body, 'Não foi possível abrir o atestado.'),
+        statusCode: response.statusCode,
+      );
+    }
+    return response.bodyBytes;
+  }
+
   /// Um ato com a ficha dos animais.
   Future<BruceloseVaccination> getBruceloseVaccination(String id) async {
     final response = await _authorized(
