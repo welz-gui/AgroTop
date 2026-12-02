@@ -70,6 +70,10 @@ class _FakeApi extends ApiClient {
     );
   }
 
+  // A tela de detalhe lista os atestados; aqui não há nenhum.
+  @override
+  Future<List<Evidencia>> listAtestados(String vacinacaoId) async => const [];
+
   @override
   Future<List<BruceloseVaccination>> listBruceloseVaccinations() async {
     if (erroNaLista != null) throw erroNaLista!;
@@ -549,6 +553,7 @@ void main() {
       expect(find.byKey(const ValueKey('brucelose-confirm')), findsOneWidget);
       expect(find.byKey(const ValueKey('brucelose-excecao')), findsOneWidget);
       expect(find.byKey(const ValueKey('brucelose-cancel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('atestado-arquivo')), findsOneWidget);
     });
 
     testWidgets('ato já registrado no SDA não oferece ação', (tester) async {
@@ -565,6 +570,17 @@ void main() {
       expect(find.byKey(const ValueKey('brucelose-confirm')), findsNothing);
       expect(find.byKey(const ValueKey('brucelose-excecao')), findsNothing);
       expect(find.byKey(const ValueKey('brucelose-cancel')), findsNothing);
+      // Registrada no SDA ainda aceita o atestado: é quando ele costuma chegar.
+      expect(find.byKey(const ValueKey('atestado-arquivo')), findsOneWidget);
+    });
+
+    testWidgets('vacinação cancelada não oferece anexar atestado', (tester) async {
+      api.detalhe = _ato(status: 'pendente_sda', situacao: 'cancelada', cancelada: true, animais: _animais);
+
+      await abrirDetalhe(tester);
+
+      expect(find.byKey(const ValueKey('atestado-arquivo')), findsNothing);
+      expect(find.byKey(const ValueKey('atestado-foto')), findsNothing);
     });
 
     testWidgets('confirmar exige a referência do atestado', (tester) async {

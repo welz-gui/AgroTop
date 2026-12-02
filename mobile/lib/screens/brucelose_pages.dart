@@ -5,6 +5,7 @@ import '../api_client.dart';
 import '../copy.dart';
 import '../models.dart';
 import '../offline_queue.dart';
+import 'atestado_section.dart';
 
 const _uuid = Uuid();
 
@@ -635,11 +636,16 @@ class BruceloseDetailPage extends StatefulWidget {
     required this.api,
     required this.vacinacaoId,
     required this.onUnauthorized,
+    this.capturarFoto,
+    this.escolherArquivo,
   });
 
   final ApiClient api;
   final String vacinacaoId;
   final VoidCallback onUnauthorized;
+  // Substituíveis nos testes; sem eles, a câmera e o seletor de arquivos do aparelho.
+  final CapturarFoto? capturarFoto;
+  final EscolherArquivo? escolherArquivo;
 
   @override
   State<BruceloseDetailPage> createState() => _BruceloseDetailPageState();
@@ -827,6 +833,17 @@ class _BruceloseDetailPageState extends State<BruceloseDetailPage> {
                 'Registro genealógico: ${a.registroGenealogico ?? '—'}',
               ),
             ),
+          // Vacinação cancelada não recebe atestado; registrada no SDA ainda recebe.
+          if (!v.cancelada) ...[
+            const SizedBox(height: 16),
+            AtestadoSection(
+              api: widget.api,
+              vacinacaoId: widget.vacinacaoId,
+              onUnauthorized: widget.onUnauthorized,
+              capturarFoto: widget.capturarFoto,
+              escolherArquivo: widget.escolherArquivo,
+            ),
+          ],
           if (v.pendente) ...[
             const SizedBox(height: 24),
             FilledButton.icon(

@@ -1103,6 +1103,39 @@ class BruceloseAnimal {
       );
 }
 
+/// Um arquivo de evidência guardado no servidor (o atestado da vacinação). Sem os bytes.
+class Evidencia {
+  const Evidencia({
+    required this.id,
+    required this.mime,
+    required this.tamanhoBytes,
+    required this.sha256,
+    this.nomeArquivo,
+    this.enviadoPor,
+    this.enviadoEm,
+  });
+
+  final int id;
+  final String mime;
+  final int tamanhoBytes;
+  final String sha256;
+  final String? nomeArquivo;
+  final String? enviadoPor;
+  final String? enviadoEm;
+
+  bool get eImagem => mime.startsWith('image/');
+
+  factory Evidencia.fromJson(Map<String, dynamic> json) => Evidencia(
+    id: json['id'] as int,
+    mime: json['mime'] as String,
+    tamanhoBytes: json['tamanho_bytes'] as int,
+    sha256: json['sha256'] as String,
+    nomeArquivo: json['nome_arquivo'] as String?,
+    enviadoPor: json['enviado_por'] as String?,
+    enviadoEm: json['enviado_em'] as String?,
+  );
+}
+
 /// O ato de vacinação contra brucelose e o estado do registro oficial no SDA.
 /// `statusOficial` é `pendente_sda`, `registrado_sda` ou `excecao`; o AgroTop nunca marca
 /// "registrado" por conta própria. `animais` só vem no detalhe.
