@@ -123,5 +123,70 @@ class TestBruceloseNaTela(unittest.TestCase):
         self.assertEqual(db.vacinacao_brucelose.listar(), [])
 
 
+    # ── atestado (D4: guardado no banco) ─────────────────────────────────────
+    PDF = b"%PDF-1.4" + bytes(range(256)) * 4 + b"%%EOF"
+
+    def _anexar_pela_tela(self, vid, nome="atestado.pdf", conteudo=None, mime="application/pdf"):
+        at = self._tela()
+        if conteudo is not None:
+            self._por_chave(at.file_uploader, f"bru_at_up_{vid}").upload(nome, conteudo, mime)
+        self._clicar(at, "Anexar atestado", f"bru_at_{vid}")
+        return at
+
+    def test_anexar_o_atestado_em_pdf_pela_tela(self):
+        self._registrar_pela_tela(self._tela())
+        vid = self._atos()[0]["id"]
+
+        self._anexar_pela_tela(vid, conteudo=self.PDF)
+
+        (item,) = db.vacinacao_brucelose.atestados(vid)
+        self.assertEqual(item["nome_arquivo"], "atestado.pdf")
+        self.assertEqual(db.vacinacao_brucelose.arquivo_do_atestado(vid, item["id"])["conteudo"], self.PDF)
+        self.assertEqual(self._atos()[0]["status_oficial"], "pendente_sda",
+                         "anexar o atestado não é o registro no SDA")
+        depois = self._tela()
+        textos = " ".join(c.value for c in depois.caption)
+        self.assertIn("atestado.pdf", textos, "a tela mostra o atestado anexado")
+        self.assertIn(item["sha256"][:12], textos, "e o começo do hash, para conferir")
+
+    def test_sem_arquivo_pede_o_arquivo_e_nao_grava(self):
+        self._registrar_pela_tela(self._tela())
+        vid = self._atos()[0]["id"]
+
+        at = self._anexar_pela_tela(vid)
+
+        self.assertTrue(any("arquivo" in e.value.lower() for e in at.error), [e.value for e in at.error])
+        self.assertEqual(db.vacinacao_brucelose.atestados(vid), [])
+
+    def test_arquivo_que_nao_e_pdf_nem_imagem_e_recusado_pelo_conteudo(self):
+        self._registrar_pela_tela(self._tela())
+        vid = self._atos()[0]["id"]
+
+        at = self._anexar_pela_tela(vid, nome="falso.pdf", conteudo=b"isto nao e um pdf")
+
+        self.assertTrue(any("PDF, JPEG ou PNG" in e.value for e in at.error), [e.value for e in at.error])
+        self.assertEqual(db.vacinacao_brucelose.atestados(vid), [])
+
+    def test_o_mesmo_arquivo_duas_vezes_avisa_e_nao_duplica(self):
+        self._registrar_pela_tela(self._tela())
+        vid = self._atos()[0]["id"]
+        self._anexar_pela_tela(vid, conteudo=self.PDF)
+
+        at = self._anexar_pela_tela(vid, conteudo=self.PDF)
+
+        self.assertEqual(len(db.vacinacao_brucelose.atestados(vid)), 1)
+        # A mensagem aparece na mesma sessão em que se clicou (depois do rerun), não numa nova.
+        self.assertTrue(any("já estava anexado" in s.value for s in at.success),
+                        [s.value for s in at.success])
+
+    def test_depois_de_registrada_no_sda_ainda_aceita_o_atestado(self):
+        self._registrar_pela_tela(self._tela())
+        vid = self._atos()[0]["id"]
+        db.vacinacao_brucelose.confirmar_registro_sda(vid, "SDA-2027/00999", "Admin")
+
+        self._anexar_pela_tela(vid, conteudo=self.PDF)
+
+        self.assertEqual(len(db.vacinacao_brucelose.atestados(vid)), 1)
+
 if __name__ == "__main__":
     unittest.main()
