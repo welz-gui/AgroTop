@@ -22,8 +22,27 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Consulta ao banco via API
+      # 1) Gera atividade real direto no Supabase, independente do backend.
+      #    Requer o secret SUPABASE_ANON_KEY (chave publicavel/anon, NUNCA service_role).
+      #    Com RLS ativo a resposta pode vir vazia; ainda assim e uma consulta real ao banco.
+      - name: Atividade direta no Supabase
+        env:
+          SUPABASE_URL: https://mwjvulwglewoyeximgtv.supabase.co
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          curl --fail --silent --show-error \
+          curl --fail-with-body --silent --show-error \
+            --retry 3 --retry-delay 20 --max-time 60 \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            "$SUPABASE_URL/rest/v1/animals?select=id&limit=1"
+
+      # 2) Saude do backend (Cloud Run). Roda mesmo se o passo 1 falhar, para
+      #    mostrar os dois sinais na mesma execucao; o job falha se qualquer um falhar.
+      - name: Saude do backend (/health/db)
+        if: ${{ !cancelled() }}
+        run: |
+          code=$(curl -s -o body.txt -w '%{http_code}' \
             --retry 3 --retry-delay 20 --max-time 90 \
-            https://backend-api-463zq4f3da-uc.a.run.app/health/db
+            https://backend-api-463zq4f3da-uc.a.run.app/health/db)
+          echo "HTTP $code"; cat body.txt
+          test "$code" -lt 400
