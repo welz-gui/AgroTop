@@ -5,6 +5,10 @@ name: Keepalive do banco
 # Este job chama `GET /health/db`, que faz uma consulta real a uma tabela do
 # negócio, duas vezes por dia.
 #
+# Desde 14/12/2026 o job também chama a RPC `keepalive_ping` (migration 0043), que grava
+# um contador no banco direto pelo gateway do Supabase. O ping pelo backend é só
+# SELECT via pooler e, sozinho, não evitou as pausas.
+#
 # Por que duas vezes por dia (11/12/2026): com uma consulta a cada 2 dias o
 # projeto foi pausado mesmo assim em 14/10, 02/11, 20/11, 25/11 e 06/12, às
 # vezes horas depois de um ping bem-sucedido. A doc do Supabase diz que costuma
@@ -28,7 +32,26 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
+      # 1) Grava no banco direto pelo gateway do Supabase (RPC `keepalive_ping`, migration
+      #    0043), sem depender do backend. Requer o secret SUPABASE_ANON_KEY com a chave
+      #    pública do projeto (anon ou sb_publishable_...), NUNCA a service_role.
+      #    Só o header `apikey`: funciona com a chave legada e com a publishable.
+      - name: Atividade direta no Supabase (RPC keepalive_ping)
+        env:
+          SUPABASE_URL: https://mwjvulwglewoyeximgtv.supabase.co
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          test -n "$SUPABASE_ANON_KEY" || { echo "::error::secret SUPABASE_ANON_KEY ausente"; exit 1; }
+          curl --fail-with-body --silent --show-error \
+            --retry 3 --retry-delay 20 --max-time 60 \
+            -X POST -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" -d '{}' \
+            "$SUPABASE_URL/rest/v1/rpc/keepalive_ping"
+
+      # 2) Saúde do backend (Cloud Run -> banco). Roda mesmo se o passo 1 falhar, para
+      #    mostrar os dois sinais na mesma execução; o job falha se qualquer um falhar.
       - name: Consulta ao banco via API
+        if: ${{ !cancelled() }}
         run: |
           curl --fail --silent --show-error \
             --retry 3 --retry-delay 20 --max-time 90 \
