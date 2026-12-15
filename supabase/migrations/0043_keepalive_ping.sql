@@ -9,7 +9,8 @@
 --
 -- APLICAÇÃO
 --   A parte 1 foi aplicada em produção em 14/12/2026 pelo MCP (`apply_migration`, nome
---   `keepalive_ping`), exatamente como está abaixo. A parte 2 ainda NÃO foi aplicada. Ela deixa
+--   `keepalive_ping`), exatamente como está abaixo. A parte 2 foi aplicada em 15/12/2026 pelo MCP
+--   (`apply_migration`, nome `keepalive_ping_revokes`). Ela deixa
 --   explícita a regra de supabase/README.md ("Tabela nova nasce com RLS ligado": RLS + REVOKE na
 --   mesma migration). Conferido em 14/12: em produção anon/authenticated já não têm grant nenhum
 --   na tabela (o REVOKE da tabela não muda nada lá); o efeito real é tirar o EXECUTE da função
@@ -40,6 +41,6 @@ $$;
 revoke execute on function public.keepalive_ping() from public;
 grant execute on function public.keepalive_ping() to anon;
 
--- ─── Parte 2 (PENDENTE: aplicar em produção) ────────────────────────────────────────
+-- ─── Parte 2 (aplicada em 15/12/2026 como keepalive_ping_revokes) ────────────────────
 revoke all on public.keepalive from anon, authenticated;
 revoke execute on function public.keepalive_ping() from authenticated;
