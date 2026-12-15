@@ -9,7 +9,8 @@
 --
 -- APLICAÇÃO
 --   A parte 1 foi aplicada em produção em 14/12/2026 pelo MCP (`apply_migration`, nome
---   `keepalive_ping`), exatamente como está abaixo. A parte 2 foi aplicada em 15/12/2026 pelo MCP
+--   `keepalive_ping`), com o mesmo efeito do que está abaixo (no repositório, o que cita anon/
+--   authenticated fica dentro de um guarda `IF EXISTS`, como na 0042, para o CI rodar). A parte 2 foi aplicada em 15/12/2026 pelo MCP
 --   (`apply_migration`, nome `keepalive_ping_revokes`). Ela deixa
 --   explícita a regra de supabase/README.md ("Tabela nova nasce com RLS ligado": RLS + REVOKE na
 --   mesma migration). Conferido em 14/12: em produção anon/authenticated já não têm grant nenhum
@@ -39,8 +40,20 @@ language sql security definer set search_path = '' as $$
   where id = 1 returning total
 $$;
 revoke execute on function public.keepalive_ping() from public;
-grant execute on function public.keepalive_ping() to anon;
+-- Os papéis anon/authenticated só existem no Supabase; o Postgres efêmero do CI não os tem.
+-- Mesmo guarda da 0042: em produção roda igual ao que foi aplicado.
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    execute 'grant execute on function public.keepalive_ping() to anon';
+  end if;
+end $$;
 
 -- ─── Parte 2 (aplicada em 15/12/2026 como keepalive_ping_revokes) ────────────────────
-revoke all on public.keepalive from anon, authenticated;
-revoke execute on function public.keepalive_ping() from authenticated;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    execute 'revoke all on public.keepalive from anon, authenticated';
+    execute 'revoke execute on function public.keepalive_ping() from authenticated';
+  end if;
+end $$;
