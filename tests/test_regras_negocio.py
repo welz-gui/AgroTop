@@ -108,9 +108,13 @@ class BaseRegras(unittest.TestCase):
             con.close()
         return r[0]
 
-    def pesagem(self, aid, peso, data):
-        self._sql("INSERT INTO weighings (animal_uuid,weight,weigh_date) VALUES(?,?,?)",
-                  (self._uuid(aid), peso, data))
+    def pesagem(self, aid, peso, data, metodo="pesado"):
+        self._sql("INSERT INTO weighings (animal_uuid,weight,weigh_date,method) VALUES(?,?,?,?)",
+                  (self._uuid(aid), peso, data, metodo))
+
+    def gmd_total(self, aid):
+        animal = next(a for a in db.get_all_animals() if a["id"] == aid)
+        return calculate_gmd_total(animal, db.get_weighings(aid))
 
     def custo(self, aid, valor, tipo="operacional"):
         self._sql("INSERT INTO animal_costs (animal_uuid,cost_type,amount,cost_date) "
@@ -158,41 +162,80 @@ class TestGMD(BaseRegras):
         self.pesagem(a, 310.0, d)
         self.assertIsNone(db.calculate_gmd(a))
 
-    def test_gmd_total_de_vida(self):
-        a = {"entry_date": _dias_atras(100), "entry_weight": 300.0,
-             "current_weight": 400.0}
-        self.assertEqual(calculate_gmd_total(a), 1.0)
+    def test_gmd_recente_ignora_pesagem_estimada(self):
+        a = self.animal("G6")
+        self.pesagem(a, 300.0, _dias_atras(60))
+        self.pesagem(a, 330.0, _dias_atras(30))
+        self.pesagem(a, 400.0, _dias_atras(2), "estimado")
+        self.pesagem(a, 410.0, _dias_atras(1), "medicao")
+        self.assertEqual(db.calculate_gmd(a), 1.0)
+        self.assertEqual(db.calculate_gmd_bulk([a])[a], 1.0)
 
-    def test_gmd_total_sem_dias_decorridos(self):
-        a = {"entry_date": HOJE.isoformat(), "entry_weight": 300.0,
-             "current_weight": 300.0}
-        self.assertIsNone(calculate_gmd_total(a))
+    def test_gmd_recente_com_uma_so_de_balanca_e_desconhecido(self):
+        a = self.animal("G7")
+        self.pesagem(a, 300.0, _dias_atras(30))
+        self.pesagem(a, 330.0, _dias_atras(1), "estimado")
+        self.assertIsNone(db.calculate_gmd(a))
 
-    def test_gmd_total_data_invalida(self):
-        self.assertIsNone(calculate_gmd_total(
-            {"entry_date": "31/12/2025", "entry_weight": 300.0,
-             "current_weight": 400.0}))
+    # ── GMD de vida: da entrada até a última pesagem de balança ──────────────
+    def test_gmd_total_so_com_o_peso_de_entrada_e_desconhecido_e_nao_zero(self):
+        a = self.animal("T1", peso=300.0, peso_entrada=300.0, entrada=_dias_atras(100))
+        self.pesagem(a, 300.0, _dias_atras(100))
+        self.assertIsNone(self.gmd_total(a))
 
-    def test_gmd_total_chaves_ausentes(self):
-        """Testa o comportamento de calculate_gmd_total quando faltam chaves (KeyError)."""
-        a_sem_entry_date = {"entry_weight": 300.0, "current_weight": 400.0}
-        self.assertIsNone(calculate_gmd_total(a_sem_entry_date))
+    def test_gmd_total_vai_ate_a_ultima_pesagem_e_nao_dilui_com_os_dias(self):
+        a = self.animal("T2", peso=350.0, peso_entrada=300.0, entrada=_dias_atras(100))
+        self.pesagem(a, 300.0, _dias_atras(100))
+        self.pesagem(a, 350.0, _dias_atras(50))
+        self.assertEqual(self.gmd_total(a), 1.0)
 
-        a_sem_entry_weight = {"entry_date": _dias_atras(100), "current_weight": 400.0}
-        self.assertIsNone(calculate_gmd_total(a_sem_entry_weight))
+    def test_gmd_total_ignora_estimativa_posterior(self):
+        a = self.animal("T3", peso=500.0, peso_entrada=300.0, entrada=_dias_atras(100))
+        self.pesagem(a, 300.0, _dias_atras(100))
+        self.pesagem(a, 350.0, _dias_atras(50))
+        self.pesagem(a, 500.0, _dias_atras(1), "estimado")   # vira o peso atual
+        self.assertEqual(self.gmd_total(a), 1.0)
 
-        a_sem_current_weight = {"entry_date": _dias_atras(100), "entry_weight": 300.0}
-        self.assertIsNone(calculate_gmd_total(a_sem_current_weight))
+    def test_gmd_total_com_entrada_estimada_comeca_na_primeira_de_balanca(self):
+        a = self.animal("T4", peso=380.0, peso_entrada=200.0, entrada=_dias_atras(100))
+        self.pesagem(a, 200.0, _dias_atras(100), "estimado")
+        self.pesagem(a, 350.0, _dias_atras(60))
+        self.pesagem(a, 380.0, _dias_atras(30))
+        self.assertEqual(self.gmd_total(a), 1.0)
 
-    def test_gmd_total_tipos_invalidos(self):
-        """Testa o comportamento de calculate_gmd_total quando tipos são inválidos (TypeError)."""
-        self.assertIsNone(calculate_gmd_total(None))
+    def test_gmd_total_de_nascido_usa_o_peso_de_nascimento(self):
+        """Parto não grava linha em `weighings`: o ponto de partida é o peso de entrada."""
+        a = self.animal("T5", peso=65.0, peso_entrada=35.0, entrada=_dias_atras(40))
+        self.pesagem(a, 65.0, _dias_atras(10))
+        self.assertEqual(self.gmd_total(a), 1.0)
 
-        a_tipos_invalidos_peso = {"entry_date": _dias_atras(100), "entry_weight": "texto", "current_weight": 400.0}
-        self.assertIsNone(calculate_gmd_total(a_tipos_invalidos_peso))
+    def test_gmd_total_zero_medido_continua_zero(self):
+        a = self.animal("T6", peso=300.0, peso_entrada=300.0, entrada=_dias_atras(100))
+        self.pesagem(a, 300.0, _dias_atras(100))
+        self.pesagem(a, 300.0, _dias_atras(10))
+        self.assertEqual(self.gmd_total(a), 0.0)
 
-        a_tipos_invalidos_data = {"entry_date": None, "entry_weight": 300.0, "current_weight": 400.0}
-        self.assertIsNone(calculate_gmd_total(a_tipos_invalidos_data))
+    def test_gmd_total_entrada_invalida(self):
+        pesagens = [{"weigh_date": "2026-01-02", "weight": 310.0}]
+        for animal in (None, {}, {"entry_date": "31/12/2025", "entry_weight": 300.0},
+                       {"entry_date": None, "entry_weight": 300.0}):
+            self.assertIsNone(calculate_gmd_total(animal, pesagens))
+
+    # ── médias: sem dado nenhum é desconhecido, não zero ─────────────────────
+    def test_medias_sem_nenhum_gmd_sao_vazias(self):
+        a = self.animal("M1", lote="L1")
+        self.pesagem(a, 300.0, _dias_atras(100))
+        self.assertIsNone(db.get_rebanho_stats().avg_gmd)
+        self.assertEqual([f["gmd_medio"] for f in db.get_fornecedor_ranking()], [None])
+
+    def test_projecao_em_massa_nao_usa_estimativa(self):
+        a = self.animal("M2", peso=500.0, alvo=600.0, entrada=_dias_atras(100))
+        self.pesagem(a, 300.0, _dias_atras(100))
+        self.pesagem(a, 350.0, _dias_atras(50))
+        self.pesagem(a, 500.0, _dias_atras(1), "estimado")
+        animal = next(x for x in db.get_all_animals() if x["id"] == a)
+        dados = db.projecao_abate_bulk([animal])[a]
+        self.assertEqual((dados["projecao"]["gmd"], dados["gmd_total"]), (1.0, 1.0))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -747,8 +790,8 @@ class TestEstatisticasDoRebanho(BaseRegras):
         self.assertEqual(s.total_ua, 2.0)
         # @ produzidas: ganho de 100 kg cada → 100×0,52÷15 = 3,47 @ → 6,94 → 6,9
         self.assertEqual(s.arrobas_prod, 6.9)
-        # sem pesagens não há GMD; o campo vira 0, não None
-        self.assertEqual(s.avg_gmd, 0)
+        # sem pesagens não há GMD: desconhecido não é zero
+        self.assertIsNone(s.avg_gmd)
 
     def test_sem_piquete_com_area_a_lotacao_e_zero(self):
         self.animal("S4", peso=450.0)

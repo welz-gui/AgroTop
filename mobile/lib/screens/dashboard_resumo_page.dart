@@ -311,7 +311,9 @@ class _IndicadoresSection extends StatelessWidget {
             _MetricCard(
               metric: _Metric(
                 'GMD médio',
-                '${_decimal(resumo.gmdMedioKgDia, 3)} kg/dia',
+                resumo.gmdMedioKgDia == null
+                    ? '—'
+                    : '${_decimal(resumo.gmdMedioKgDia!, 3)} kg/dia',
                 'gmd-medio',
               ),
             ),

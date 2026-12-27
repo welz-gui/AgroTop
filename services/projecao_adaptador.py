@@ -6,6 +6,7 @@ pela função `services.projecao.correlacao_chuva_gmd()`.
 
 from datetime import date
 from typing import Any
+from .zootecnia import METODOS_ESTIMADOS
 
 
 def _extrair_data(valor: Any) -> str | None:
@@ -45,7 +46,7 @@ def _agrupar_chuva(leituras: list[dict]) -> dict[str, float]:
 def _agrupar_pesagens(pesagens: list[dict]) -> dict[str, list[tuple[date, float]]]:
     pesagens_por_animal: dict[str, list[tuple[date, float]]] = {}
     for p in pesagens:
-        if not isinstance(p, dict):
+        if not isinstance(p, dict) or p.get("method") in METODOS_ESTIMADOS:
             continue
         animal_id = str(
             p.get("animal_uuid")

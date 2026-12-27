@@ -18,6 +18,7 @@ from .revisao import (
     RegistroJaCancelado, RegistroNaoEncontrado, RevisaoNaoPermitida,
     foto, motivo_obrigatorio, versao_do_evento,
 )
+from services.zootecnia import gmd, pesagens_reais
 
 
 @dataclass
@@ -255,18 +256,23 @@ def get_average_weighings_by_date() -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def calculate_gmd(animal_id: str) -> Optional[float]:
-    """GMD recente: entre as duas últimas pesagens (como o animal está agora)."""
-    ws = get_weighings(animal_id)
-    if len(ws) < 2:
+def _gmd_recente(pesagens: list[dict]) -> Optional[float]:
+    """Entre as duas últimas pesagens de balança (`pesagens`: mais recente primeiro)."""
+    reais = pesagens_reais(pesagens)
+    if len(reais) < 2:
         return None
     try:
-        d0 = date.fromisoformat(ws[0]["weigh_date"])
-        d1 = date.fromisoformat(ws[1]["weigh_date"])
-        days = abs((d0 - d1).days)
-        return round((ws[0]["weight"] - ws[1]["weight"]) / days, 3) if days else None
-    except (ValueError, KeyError):
+        nova, antiga = reais[0], reais[1]
+        dias = abs((date.fromisoformat(nova["weigh_date"])
+                    - date.fromisoformat(antiga["weigh_date"])).days)
+        return gmd(antiga["weight"], nova["weight"], dias)
+    except (ValueError, KeyError, TypeError):
         return None
+
+
+def calculate_gmd(animal_id: str) -> Optional[float]:
+    """GMD recente (como o animal está agora)."""
+    return _gmd_recente(get_weighings(animal_id))
 
 
 def calculate_gmd_bulk(animal_ids: list[str]) -> dict[str, Optional[float]]:
@@ -275,20 +281,7 @@ def calculate_gmd_bulk(animal_ids: list[str]) -> dict[str, Optional[float]]:
     Evita chamadas repetitivas pegando o cache de uma vez e operando em memória.
     """
     all_ws = _weighings_by_animal()
-    gmds = {}
-    for aid in animal_ids:
-        ws = all_ws.get(aid, [])
-        if len(ws) < 2:
-            gmds[aid] = None
-            continue
-        try:
-            d0 = date.fromisoformat(ws[0]["weigh_date"])
-            d1 = date.fromisoformat(ws[1]["weigh_date"])
-            days = abs((d0 - d1).days)
-            gmds[aid] = round((ws[0]["weight"] - ws[1]["weight"]) / days, 3) if days else None
-        except (ValueError, KeyError, TypeError):
-            gmds[aid] = None
-    return gmds
+    return {aid: _gmd_recente(all_ws.get(aid, [])) for aid in animal_ids}
 
 
 def get_last_estimate(animal_id: str) -> Optional[dict]:

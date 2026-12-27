@@ -127,6 +127,7 @@ from repositories.pesagens import (
     get_weighing_history,
     calculate_gmd,
     calculate_gmd_bulk,
+    get_weighings,
     get_all_weighings,
     get_weighings_batch,
 )
@@ -415,7 +416,7 @@ def get_animal_detail(
         )
 
     gmd_recent = calculate_gmd(animal_id)
-    gmd_total = calculate_gmd_total(item)
+    gmd_total = calculate_gmd_total(item, get_weighings(animal_id))
 
     return {
         "id": item["id"],

@@ -2755,7 +2755,7 @@ class TestDashboardResumoEndpoint(BackendApiTestCase):
             {
                 "total_animais": 0,
                 "peso_medio_kg": 0.0,
-                "gmd_medio_kg_dia": 0.0,
+                "gmd_medio_kg_dia": None,
                 "arrobas_produzidas": 0.0,
                 "lotacao_ua_ha": 0.0,
                 "machos": 0,

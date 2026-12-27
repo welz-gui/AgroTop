@@ -56,7 +56,7 @@ Future<void> _tapDrawerItem(WidgetTester tester, String key) async {
 Map<String, dynamic> _resumo({
   int total = 12,
   double peso = 412.5,
-  double gmd = 0.65,
+  double? gmd = 0.65,
   double arrobas = 28.4,
   double lotacao = 1.25,
   int machos = 7,
@@ -1330,4 +1330,20 @@ void main() {
       expect(size.height, greaterThan(250.0));
     },
   );
+  testWidgets('sem nenhum GMD calculável o painel mostra um traço, não zero', (tester) async {
+    final client = MockClient((request) async => _json(
+      request.url.path.endsWith('/alertas') ? _emptyAlerts() : _resumo(gmd: null),
+    ));
+
+    await tester.pumpWidget(MaterialApp(
+      home: DashboardResumoPage(api: _api(client), onUnauthorized: () {}),
+    ));
+    await tester.pumpAndSettle();
+
+    final cartao = find.byKey(const ValueKey('dashboard-kpi-gmd-medio'));
+    expect(cartao, findsOneWidget);
+    expect(find.descendant(of: cartao, matching: find.text('—')), findsOneWidget);
+    expect(find.textContaining('kg/dia'), findsNothing);
+  });
+
 }
