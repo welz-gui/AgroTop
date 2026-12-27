@@ -45,6 +45,7 @@ class _FakeApi extends ApiClient {
     if (erro != null) throw erro!;
     chamadas.add({
       'medicamento': medicamento,
+      'carencia': carenciaDias,
       'data': data,
       'principio_ativo': principioAtivo,
       'lote': lote,
@@ -112,9 +113,35 @@ void main() {
   Future<void> preencherObrigatorios(WidgetTester tester) async {
     await preencher(tester, 'medication-name', 'Ivermectina 1%');
     await preencher(tester, 'medication-dose', '5');
+    await preencher(tester, 'medication-withdrawal-days', '0');
   }
 
   setUp(() => api = _FakeApi());
+
+  testWidgets('a carência começa vazia e sem ela nada é salvo', (tester) async {
+    await abrirTela(tester);
+    final campo = tester.widget<EditableText>(find.descendant(
+      of: find.byKey(const ValueKey('medication-withdrawal-days')),
+      matching: find.byType(EditableText),
+    ));
+    expect(campo.controller.text, isEmpty, reason: '0 significa "pode abater": não se presume');
+    await preencher(tester, 'medication-name', 'Ivermectina 1%');
+    await preencher(tester, 'medication-dose', '5');
+
+    await salvar(tester);
+
+    expect(find.textContaining('Informe a carência'), findsOneWidget);
+    expect(api.chamadas, isEmpty);
+  });
+
+  testWidgets('carência 0 informada é enviada como 0', (tester) async {
+    await abrirTela(tester);
+    await preencherObrigatorios(tester);
+
+    await salvar(tester);
+
+    expect(api.chamadas.single['carencia'], 0);
+  });
 
   testWidgets('salvar envia princípio ativo, lote e validade', (tester) async {
     await abrirTela(tester);

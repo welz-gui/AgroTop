@@ -475,6 +475,12 @@ void main() {
         find.byKey(const ValueKey('medication-date')),
         '2026-08-22',
       );
+      // A carência não tem valor presumido: é preciso informar.
+      await tester.ensureVisible(find.byKey(const ValueKey('medication-withdrawal-days')));
+      await tester.enterText(
+        find.byKey(const ValueKey('medication-withdrawal-days')),
+        '28',
+      );
       // O formulário ganhou princípio ativo, lote e validade: o botão desce
       // além da dobra da janela de 390x844, então rola até ele antes de tocar.
       final salvarMedicamento = find.byKey(const ValueKey('save-medication'));

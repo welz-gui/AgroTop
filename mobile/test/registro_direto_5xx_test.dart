@@ -143,6 +143,7 @@ final _telas = <_Tela>[
     (t) async {
       await _digitar(t, 'medication-name', 'Ivermectina 1%');
       await _digitar(t, 'medication-dose', '5');
+      await _digitar(t, 'medication-withdrawal-days', '0');
     },
     'save-medication',
     '',

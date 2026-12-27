@@ -38,7 +38,8 @@ class _MedicationPageState extends State<MedicationPage> {
   final _dose = TextEditingController();
   final _unidade = TextEditingController(text: 'ml');
   final _via = TextEditingController(text: 'Subcutânea');
-  final _carenciaDias = TextEditingController(text: '0');
+  // Vazio de propósito: 0 significa "pode ir para abate", e não se presume.
+  final _carenciaDias = TextEditingController();
   final _notes = TextEditingController();
   final _principioAtivo = TextEditingController();
   final _lote = TextEditingController();
@@ -525,7 +526,7 @@ class _MedicationPageState extends State<MedicationPage> {
                         validator: (value) {
                           final parsed = int.tryParse(value ?? '');
                           return parsed == null || parsed < 0
-                              ? 'Informe dias válidos (>= 0).'
+                              ? 'Informe a carência em dias (0 se não houver).'
                               : null;
                         },
                       ),
