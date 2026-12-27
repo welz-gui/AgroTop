@@ -1458,7 +1458,9 @@ def _produto_aplicado_txt(m: dict) -> str:
 def _tab_medicamento(animal):
     ROUTES = ["Subcutânea (SC)","Intramuscular (IM)","Intravenosa (IV)","Oral (PO)","Tópica (Pour-on)","Intramamária"]
     insumos=[i for i in db.get_all_insumos() if i["category"] in ("medicamento","vacina")]
-    with st.form("f_med",clear_on_submit=True):
+    # O formulário só volta vazio DEPOIS de salvar (a chave muda): um erro, como esquecer a
+    # carência, não pode apagar o que já foi digitado.
+    with st.form(f"f_med_{st.session_state.get('med_form_n', 0)}",clear_on_submit=False):
         use_stock=st.toggle("Usar do Estoque",value=bool(insumos))
         if use_stock and insumos:
             ins_sel=st.selectbox("Insumo",insumos,format_func=lambda x:f"{x['name']} ({_num_br(x['current_stock'], 0)} {x['unit']} em estoque)")
@@ -1472,7 +1474,10 @@ def _tab_medicamento(animal):
         with mc2: unit=st.selectbox("Unidade",["ml","mg","g","dose","comprimido"],
                         index=["ml","mg","g","dose","comprimido"].index(unit_def) if unit_def in ["ml","mg","g","dose","comprimido"] else 0)
         with mc3: route=st.selectbox("Via",ROUTES)
-        wd_c=st.number_input("Carência (dias)",min_value=0,max_value=180,value=0,step=1)
+        # Sem valor presumido: 0 significa "pode ir para abate hoje", e isso tem de ser dito.
+        wd_c=st.number_input("Carência (dias)",min_value=0,max_value=180,value=None,step=1,
+            placeholder="Informe (0 se não houver)",
+            help="Dias até o animal poder ir para abate. Confira na bula do produto; use 0 só se ele não tiver carência.")
         md_=st.date_input("Data Aplicação",value=date.today())
         pa1,pa2,pa3=st.columns(3)
         with pa1: principio=st.text_input("Princípio ativo",placeholder="Vazio = o do cadastro do insumo",
@@ -1486,6 +1491,8 @@ def _tab_medicamento(animal):
         if st.form_submit_button("✅ Salvar Medicamento",type="primary",use_container_width=True):
             if not med_name:
                 st.error("Informe o medicamento.")
+            elif wd_c is None:
+                st.error("🚫 Informe a carência em dias (0 se o produto não tiver).")
             else:
                 try:
                     db.add_medication(db.MedicationData(
@@ -1506,6 +1513,10 @@ def _tab_medicamento(animal):
                 except db.TratamentoInvalido as e:
                     st.error(f"🚫 {e}")
                 else:
+                    st.session_state["med_form_n"] = st.session_state.get("med_form_n", 0) + 1
+                    # Os campos com chave própria não voltam com a do formulário.
+                    for chave in ("med_principio_ativo", "med_lote_produto", "med_validade_produto"):
+                        st.session_state.pop(chave, None)
                     st.success(f"✅ {med_name} registrado!" + (f" Carência: {wd_c} dias" if wd_c else ""))
                     st.rerun()
 
@@ -6030,7 +6041,7 @@ def _render_tab_gestao_protocolos(insumos):
 
     st.markdown("---")
     st.markdown("**➕ Novo Protocolo**")
-    with st.form("f_prot", clear_on_submit=True):
+    with st.form(f"f_prot_{st.session_state.get('prot_form_n', 0)}", clear_on_submit=False):
         pc1, pc2, pc3 = st.columns(3)
         with pc1:
             nome = st.text_input("Nome *", placeholder="Ex: Brucelose B19, Aftosa")
@@ -6041,7 +6052,9 @@ def _render_tab_gestao_protocolos(insumos):
         with pc2:
             a_min = st.number_input("Idade mínima (meses)", min_value=0, max_value=999, value=0)
             a_max = st.number_input("Idade máxima (meses)", min_value=0, max_value=999, value=999)
-            carencia_p = st.number_input("Carência (dias)", min_value=0, max_value=180, value=0)
+            # O protocolo leva a carência para cada aplicação em lote: também não se presume.
+            carencia_p = st.number_input("Carência (dias)", min_value=0, max_value=180, value=None,
+                step=1, placeholder="Informe (0 se não houver)")
         with pc3:
             dose_v = st.number_input("Dose", min_value=0.0, value=2.0, step=0.5, format="%.2f")
             dose_kg = st.number_input("A cada X kg (0 = dose fixa)", min_value=0.0, value=0.0,
@@ -6057,6 +6070,8 @@ def _render_tab_gestao_protocolos(insumos):
                 st.error("Informe o nome do protocolo.")
             elif a_max < a_min:
                 st.error("Idade máxima deve ser ≥ mínima.")
+            elif carencia_p is None:
+                st.error("🚫 Informe a carência em dias (0 se o produto não tiver).")
             else:
                 data = db.ProtocolData(
                     name=nome.strip(),
@@ -6073,6 +6088,7 @@ def _render_tab_gestao_protocolos(insumos):
                     notes=notas,
                 )
                 db.add_protocol(data)
+                st.session_state["prot_form_n"] = st.session_state.get("prot_form_n", 0) + 1
                 st.success(f"✅ Protocolo '{nome}' criado!")
                 st.rerun()
 
