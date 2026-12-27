@@ -49,7 +49,10 @@ class TestVacinacaoBruceloseApi(BackendApiTestCase):
     # ── registrar ────────────────────────────────────────────────────────────
     def test_registrar_grava_o_ato_pendente_e_a_aplicacao_de_cada_animal(self):
         femeas = self._femeas()
-        r = self._registrar()
+        # Data fixa, e não "ontem": a partir de 01/01/2027 há prazo no SDA, e uma data relativa a hoje
+        # passaria a afirmar o contrário depois da virada.
+        data = "2026-12-15"
+        r = self._registrar(data=data)
         self.assertEqual(r["n"], len(femeas))
         self.assertIsNone(r["prazo_sda"], "antes de 01/01/2027 não há prazo exigido")
 
@@ -60,7 +63,7 @@ class TestVacinacaoBruceloseApi(BackendApiTestCase):
         self.assertEqual(ato["n_animais"], len(femeas))
         self.assertEqual((ato["produto"], ato["lote"], ato["veterinario_nome"], ato["veterinario_crmv"]),
                          ("B19", "L-77", "Dra. Ana", "12345"))
-        self.assertEqual(ato["data"], _dia(1))
+        self.assertEqual(ato["data"], data)
         db.clear_cache()
         for a in femeas:
             nomes = [m["medication_name"] for m in get_medications(a)]
