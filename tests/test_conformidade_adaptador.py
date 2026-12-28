@@ -24,10 +24,10 @@ class MontarRebanhoTests(unittest.TestCase):
             ],
             eventos_pendentes=2,
             movimentacoes_abertas=[
-                {"status": "rascunho", "data_prevista": "2032-12-31"},
-                {"status": "em_transito", "data_prevista": "2033-01-02"},
+                {"status": "rascunho", "data_prevista": "2033-12-31"},
+                {"status": "em_transito", "data_prevista": "2034-01-02"},
             ],
-            referencia="2033-01-01",
+            referencia="2034-01-01",
         )
         resultado = montar_rebanho(fonte)
 
@@ -45,7 +45,7 @@ class MontarRebanhoTests(unittest.TestCase):
                 "movimentacoes_abertas_vencidas": 1,
             },
         )
-        self.assertEqual(avaliar(resultado, "2033-01-01")["escore"], 46.67)
+        self.assertEqual(avaliar(resultado, "2034-01-01")["escore"], 46.67)
 
     def test_ignora_inativos_em_todos_os_indicadores(self):
         fonte = FonteRebanho(
@@ -60,7 +60,7 @@ class MontarRebanhoTests(unittest.TestCase):
             dispositivos=[{"animal_uuid": "inativo", "divergencia": True}],
             eventos_pendentes=0,
             movimentacoes_abertas=[],
-            referencia="2033-01-01",
+            referencia="2034-01-01",
         )
         resultado = montar_rebanho(fonte)
 
@@ -88,7 +88,7 @@ class MontarRebanhoTests(unittest.TestCase):
             dispositivos=[],
             eventos_pendentes=0,
             movimentacoes_abertas=[],
-            referencia="2033-01-01",
+            referencia="2034-01-01",
         )
         resultado = montar_rebanho(fonte)
         self.assertEqual(resultado["com_propriedade"], 0)
@@ -101,13 +101,13 @@ class MontarRebanhoTests(unittest.TestCase):
             dispositivos=[],
             eventos_pendentes=7,
             movimentacoes_abertas=[
-                {"status": "rascunho", "data_prevista": "2032-12-31"},
-                {"status": "liberada", "data_prevista": "2033-01-01"},
-                {"status": "em_transito", "data_prevista": "2033-01-02"},
-                {"status": "concluida", "data_prevista": "2032-01-01"},
+                {"status": "rascunho", "data_prevista": "2033-12-31"},
+                {"status": "liberada", "data_prevista": "2034-01-01"},
+                {"status": "em_transito", "data_prevista": "2034-01-02"},
+                {"status": "concluida", "data_prevista": "2033-01-01"},
                 {"status": "rascunho", "data_prevista": "invalida"},
             ],
-            referencia="2033-01-01",
+            referencia="2034-01-01",
         )
         resultado = montar_rebanho(fonte)
         self.assertEqual(resultado["movimentacoes_abertas_vencidas"], 1)
@@ -120,11 +120,11 @@ class MontarRebanhoTests(unittest.TestCase):
             dispositivos=[],
             eventos_pendentes=0,
             movimentacoes_abertas=[],
-            referencia="2033-01-01",
+            referencia="2034-01-01",
         )
         vazio = montar_rebanho(fonte_vazio)
         self.assertTrue(all(valor == 0 for valor in vazio.values()))
-        self.assertEqual(avaliar(vazio, "2033-01-01")["escore"], 100.0)
+        self.assertEqual(avaliar(vazio, "2034-01-01")["escore"], 100.0)
 
         fonte_perfeito = FonteRebanho(
             animais=[
@@ -137,10 +137,10 @@ class MontarRebanhoTests(unittest.TestCase):
             dispositivos=[{"animal_uuid": "p1", "divergencia": None}],
             eventos_pendentes=0,
             movimentacoes_abertas=[],
-            referencia="2033-01-01",
+            referencia="2034-01-01",
         )
         perfeito = montar_rebanho(fonte_perfeito)
-        self.assertEqual(avaliar(perfeito, "2033-01-01")["escore"], 100.0)
+        self.assertEqual(avaliar(perfeito, "2034-01-01")["escore"], 100.0)
 
         fonte_pendente = FonteRebanho(
             animais=[
@@ -149,11 +149,11 @@ class MontarRebanhoTests(unittest.TestCase):
             identificadores_ativos=[],
             dispositivos=[{"animal_uuid": "a1", "divergencia": True}],
             eventos_pendentes=4,
-            movimentacoes_abertas=[{"status": "liberada", "data_prevista": "2032-01-01"}],
-            referencia="2033-01-01",
+            movimentacoes_abertas=[{"status": "liberada", "data_prevista": "2033-01-01"}],
+            referencia="2034-01-01",
         )
         pendente = montar_rebanho(fonte_pendente)
-        self.assertEqual(avaliar(pendente, "2033-01-01")["escore"], 0.0)
+        self.assertEqual(avaliar(pendente, "2034-01-01")["escore"], 0.0)
 
 
 if __name__ == "__main__":

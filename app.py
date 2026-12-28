@@ -5014,7 +5014,7 @@ _PENDENCIAS_7_3 = {
         "rastreabilidade persegue.", True),
     "sem_identificacao_oficial": (
         "Sem identificação oficial",
-        "§4.1 — exigível para trânsito a partir de **01/01/2033**, e o formato "
+        "§4.1 — exigível para trânsito a partir de **01/01/2034**, e o formato "
         "oficial ainda não foi publicado (§23). Está aqui para dimensionar o "
         "esforço, não para ser resolvido hoje.", False),
 }
@@ -5025,7 +5025,7 @@ def _painel_pendencias_7_3():
 
     Fica numa aba própria, e **fora do contador da barra lateral**, de
     propósito. `sem_identificacao_oficial` lista o rebanho inteiro e só vira
-    exigência em 2033: somá-lo ao badge deixaria o número permanentemente alto,
+    exigência em 2034: somá-lo ao badge deixaria o número permanentemente alto,
     e contador que nunca zera é contador que ninguém lê. O mesmo raciocínio já
     valeu para o alerta de sincronização do §8.
     """

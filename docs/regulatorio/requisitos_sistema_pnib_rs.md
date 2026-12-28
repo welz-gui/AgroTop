@@ -26,14 +26,14 @@ Preparar o sistema para:
 
 ## 2. Contexto regulatório considerado
 
-O sistema deve considerar os seguintes marcos:
+O sistema deve considerar os seguintes marcos (cronograma da Portaria SDA/MAPA 1.331/2025, adiado em um ano pela Portaria SDA/MAPA 1.730/2026, publicada em 24/12/2026):
 
 - desenvolvimento da Base Central de Dados do PNIB;
-- adequação dos sistemas estaduais até 31/12/2026;
-- início progressivo da identificação entre 2027 e 2029 para animais enquadrados em manejos sanitários e protocolos privados definidos na regulamentação;
-- ampliação da identificação entre 2030 e 2032;
+- adequação dos sistemas estaduais até 31/12/2027;
+- início progressivo da identificação entre 2028 e 2030 para animais enquadrados em manejos sanitários e protocolos privados definidos na regulamentação;
+- ampliação da identificação entre 2031 e 2033;
 - exigência de identificação individual antes da primeira movimentação ao final da implantação;
-- vedação, a partir de 01/01/2033, da movimentação de bovinos ou bubalinos não identificados e não cadastrados conforme os padrões oficiais;
+- vedação, a partir de 01/01/2034, da movimentação de bovinos ou bubalinos não identificados e não cadastrados conforme os padrões oficiais;
 - possibilidade de o Rio Grande do Sul antecipar etapas ou criar exigências complementares;
 - projeto-piloto da Seapi/RS com registro individual, dispositivos oficiais e comunicação de nascimentos, mortes, vendas e transferências.
 

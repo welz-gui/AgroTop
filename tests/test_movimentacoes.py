@@ -170,7 +170,7 @@ class TestPreValidacao(BaseB6):
         self.assertIn("sem_animais", self._codigos(v["problemas"]))
 
     def test_identificacao_so_bloqueia_quando_obrigatoria(self):
-        """§4.1: exigível a partir de 2033. Hoje é configuração, não código."""
+        """§4.1: exigível a partir de 2034. Hoje é configuração, não código."""
         mid = self._mov()
         sem = movimentacoes.pre_validar(mid, identificacao_obrigatoria=False)
         com = movimentacoes.pre_validar(mid, identificacao_obrigatoria=True)

@@ -29,7 +29,7 @@ class TestEscoreConformidade(unittest.TestCase):
         )
 
     def test_rebanho_perfeito_e_completo(self):
-        resultado = avaliar(_rebanho_perfeito(), "2033-01-01")
+        resultado = avaliar(_rebanho_perfeito(), "2034-01-01")
 
         self.assertEqual(resultado["escore"], 100.0)
         self.assertEqual(resultado["faixa"], "completo")
@@ -42,16 +42,25 @@ class TestEscoreConformidade(unittest.TestCase):
         rebanho["com_identificacao_oficial"] = 0
 
         em_2026 = avaliar(rebanho, "2026-08-04")
-        em_2033 = avaliar(rebanho, "2033-01-01")
+        em_2034 = avaliar(rebanho, "2034-01-01")
 
         self.assertEqual(em_2026["escore"], 100.0)
         self.assertNotEqual(em_2026["faixa"], "critico")
         self.assertEqual(em_2026["pendencias_criticas"], [])
-        self.assertEqual(em_2026["prazo_relevante"], "2033-01-01")
-        self.assertEqual(em_2033["escore"], 65.0)
-        self.assertEqual(em_2033["faixa"], "critico")
-        self.assertTrue(em_2033["pendencias_criticas"])
-        self.assertIsNone(em_2033["prazo_relevante"])
+        self.assertEqual(em_2026["prazo_relevante"], "2034-01-01")
+        self.assertEqual(em_2034["escore"], 65.0)
+        self.assertEqual(em_2034["faixa"], "critico")
+        self.assertTrue(em_2034["pendencias_criticas"])
+        self.assertIsNone(em_2034["prazo_relevante"])
+
+    def test_em_2033_a_identificacao_ainda_nao_e_exigida(self):
+        """A Portaria 1.730/2026 adiou de 01/01/2033 para 01/01/2034."""
+        rebanho = _rebanho_perfeito()
+        rebanho["com_identificacao_oficial"] = 0
+        for dia in ("2033-01-01", "2033-12-31"):
+            resultado = avaliar(rebanho, dia)
+            self.assertEqual(resultado["pendencias_criticas"], [])
+            self.assertIn("2034-01-01", resultado["dimensoes"][0]["mensagem"])
 
     def test_sempre_mostra_as_seis_dimensoes(self):
         resultado = avaliar(_rebanho_perfeito(), "2026-08-04")
@@ -100,7 +109,7 @@ class TestEscoreConformidade(unittest.TestCase):
             }
         )
 
-        resultado = avaliar(rebanho, "2033-01-01")
+        resultado = avaliar(rebanho, "2034-01-01")
 
         self.assertLess(resultado["escore"], 100.0)
         self.assertEqual(len(resultado["pendencias_criticas"]), 5)
@@ -121,7 +130,7 @@ class TestEscoreConformidade(unittest.TestCase):
             }
         )
 
-        resultado = avaliar(rebanho, "2033-01-01")
+        resultado = avaliar(rebanho, "2034-01-01")
 
         self.assertEqual(resultado["escore"], 100.0)
         self.assertEqual(resultado["pendencias_criticas"], [])
@@ -136,7 +145,7 @@ class TestEscoreConformidade(unittest.TestCase):
         rebanho = _rebanho_perfeito(animais=20)
         rebanho["com_propriedade"] = 8
 
-        pendencias = avaliar(rebanho, "2033-01-01")["pendencias_criticas"]
+        pendencias = avaliar(rebanho, "2034-01-01")["pendencias_criticas"]
 
         self.assertIn("12 animais sem propriedade definida.", pendencias)
         self.assertFalse(any("com_propriedade" in item for item in pendencias))
@@ -146,7 +155,7 @@ class TestEscoreConformidade(unittest.TestCase):
         rebanho["com_propriedade"] = 5
         rebanho["nascidos_sem_mae"] = 50
 
-        resultado = avaliar(rebanho, "2033-01-01")
+        resultado = avaliar(rebanho, "2034-01-01")
         por_nome = {item["nome"]: item for item in resultado["dimensoes"]}
 
         self.assertEqual(por_nome["Propriedade definida"]["nota"], 50.0)

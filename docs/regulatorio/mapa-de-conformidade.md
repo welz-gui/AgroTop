@@ -22,7 +22,7 @@ não atendidas.
 | § | Exigência | Situação | Onde / o que falta |
 |---|---|---|---|
 | §1 | Objetivo geral e escopo do sistema pecuário PNIB/RS | 🟡 parcial | Onde: `services/validacao_regulatoria.py` (`validar_animal`), `services/regras_regulatorias.py` (`avaliar`). Falta: integração oficial com Seapi/RS e Base Central PNIB. |
-| §2 | Contexto regulatório e prazos de implantação | ⏳ fora de prazo | A identificação oficial para trânsito será exigível a partir de 01/01/2033; o prazo deve permanecer parametrizável. |
+| §2 | Contexto regulatório e prazos de implantação | ⏳ fora de prazo | A identificação oficial para trânsito será exigível a partir de 01/01/2034; o prazo deve permanecer parametrizável. |
 | §3 | Estrutura organizacional e propriedades | ✅ atendido | Onde: `database.py` (`init_db`), `repositories/propriedades.py` (`get`), `services/geometria.py` (`area_hectares`), `app.py`. |
 | §4 | Cadastro individual e identificadores imutáveis | ✅ atendido | Onde: `repositories/animais.py` (`add_animal`), `repositories/identificadores.py` (`aplicar`), `services/identificadores.py` (`validar`), `services/estados_animal.py` (`transicao_permitida`), `app.py`. |
 | §5 | Cadastro e controle de dispositivos de identificação | ✅ atendido | Onde: `repositories/dispositivos.py` (`aplicar`), `services/estados_dispositivo.py` (`transicao_permitida`), `services/dispositivos.py` (`validar_aplicacao`), `app.py`. |

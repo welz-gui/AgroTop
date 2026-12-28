@@ -307,7 +307,7 @@ _SCHEMA_SQL = """
                 evento_aplicacao     TEXT,   -- movimentacao | abate | nascimento…
                 -- VIGÊNCIA: a regra que vale em 2027 não é a que vale em 2030.
                 -- O próprio PNIB tem prazo escalonado (identificação obrigatória
-                -- para trânsito só a partir de 01/01/2033).
+                -- para trânsito só a partir de 01/01/2034).
                 data_inicial         TEXT,
                 data_final           TEXT,
                 -- informativo | alerta | bloqueio

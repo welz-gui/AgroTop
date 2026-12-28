@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from datetime import date
 
-_PRAZO_IDENTIFICACAO = date(2033, 1, 1)
+# Portaria SDA/MAPA 1.331/2025, art. 7º, na redação da 1.730/2026 (antes: 01/01/2033).
+_PRAZO_IDENTIFICACAO = date(2034, 1, 1)
 _AVISO = "Indicador de gestão; não substitui avaliação de conformidade legal."
 _DIMENSOES = (
     {"nome": "Identificação oficial", "peso": 35.0},
@@ -107,7 +108,7 @@ def _extrair_indicadores(
         mensagem_oficial = (
             f"{sem_oficial} animais estão em preparo para a "
             "identificação oficial exigível no trânsito a partir de "
-            "2033-01-01."
+            f"{_PRAZO_IDENTIFICACAO.isoformat()}."
         )
     else:
         mensagem_oficial = _frase(
