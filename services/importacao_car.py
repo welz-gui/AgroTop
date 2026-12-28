@@ -8,6 +8,7 @@ import math
 import re
 import unicodedata
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Iterable
@@ -18,6 +19,13 @@ from shapely.geometry import Polygon
 from shapely.ops import transform
 
 from services.geometria import area_hectares, validar
+
+
+# Um CAR de verdade tem poucos MB abertos. Os limites existem para um .zip pequeno que se expande
+# até derrubar o servidor (1 GB de memória, dividido por todos os usuários).
+LIMITE_ABERTO = 30 * 1024 * 1024
+LIMITE_ZIPS_ANINHADOS = 2
+LIMITE_REGISTROS = 50_000
 
 
 @dataclass(frozen=True)
@@ -107,17 +115,33 @@ def _valor_area(registros: list[dict]) -> float | None:
     return valores[0] if valores else None
 
 
-def _ler_arquivos_zip(conteudo_zip: bytes) -> list[tuple[str, dict[str, bytes]]]:
+def _ler_arquivos_zip(conteudo_zip: bytes, *, nivel: int = 0,
+                      aberto: list[int] | None = None) -> list[tuple[str, dict[str, bytes]]]:
+    """Só abre o que interessa. `aberto` soma o tamanho de tudo que já foi expandido, em todos os níveis."""
+    aberto = [0] if aberto is None else aberto
+    arquivos: dict[str, bytes] = {}
     try:
-        arquivo = zipfile.ZipFile(io.BytesIO(conteudo_zip))
-    except (zipfile.BadZipFile, TypeError) as exc:
+        with zipfile.ZipFile(io.BytesIO(conteudo_zip)) as arquivo:
+            for info in arquivo.infolist():
+                sufixo = PurePosixPath(info.filename).suffix.lower()
+                if info.is_dir() or sufixo not in {".shp", ".shx", ".dbf", ".prj", ".zip"}:
+                    continue
+                if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise NotImplementedError      # bz2/lzma expandem sem respeitar o tamanho pedido
+                aberto[0] += info.file_size      # o zipfile nunca expande além do tamanho declarado
+                if aberto[0] > LIMITE_ABERTO:
+                    raise ValueError("O .zip é grande demais depois de aberto (limite de 30 MB).")
+                arquivos[PurePosixPath(info.filename).as_posix()] = arquivo.read(info)
+    except (zipfile.BadZipFile, zlib.error, EOFError, TypeError) as exc:
         raise ValueError("O arquivo não é um .zip válido.") from exc
-    arquivos = {PurePosixPath(nome).as_posix(): arquivo.read(nome)
-                for nome in arquivo.namelist() if not nome.endswith("/")}
+    except (RuntimeError, NotImplementedError) as exc:
+        raise ValueError("O .zip tem senha ou usa uma compactação não aceita.") from exc
     encontrados = []
     for nome, dados in arquivos.items():
         if nome.lower().endswith(".zip"):
-            encontrados.extend(_ler_arquivos_zip(dados))
+            if nivel >= LIMITE_ZIPS_ANINHADOS:
+                raise ValueError("O .zip tem arquivos .zip demais um dentro do outro.")
+            encontrados.extend(_ler_arquivos_zip(dados, nivel=nivel + 1, aberto=aberto))
     grupos: dict[str, dict[str, bytes]] = {}
     for nome, dados in arquivos.items():
         sufixo = PurePosixPath(nome).suffix.lower()
@@ -137,6 +161,8 @@ def _ler_grupo(nome: str, arquivos: dict[str, bytes]) -> tuple[str, CamadaCar] |
             dbf=io.BytesIO(arquivos["dbf"]),
             encoding="latin1",
         )
+        if max(leitor.numRecords or 0, leitor.numShapes or 0) > LIMITE_REGISTROS:
+            raise ValueError("Shapefile com registros demais.")
         campos = [campo[0] for campo in leitor.fields[1:]]
         registros = [dict(zip(campos, registro)) for registro in leitor.records()]
         rotulo = _rotulo_camada(PurePosixPath(nome).name, registros)
@@ -155,7 +181,7 @@ def _ler_grupo(nome: str, arquivos: dict[str, bytes]) -> tuple[str, CamadaCar] |
         if not poligonos:
             return None
         return rotulo, CamadaCar(rotulo, poligonos, _valor_area(registros))
-    except (shapefile.ShapefileException, OSError, ValueError) as exc:
+    except Exception as exc:      # arquivo malfeito quebra o leitor de várias formas (struct, índice, ...)
         raise ValueError("O .zip contém um Shapefile inválido.") from exc
 
 

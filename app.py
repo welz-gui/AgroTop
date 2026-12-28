@@ -1800,8 +1800,9 @@ def _campo_importar():
         # Indicadores de balança costumam exportar em cp1252/latin-1.
         texto = bruto.decode("latin-1")
 
-    ativos = db.get_all_animal_ids(status="ativo")
-    resultado = db.parse_pesagens(texto, ids_conhecidos=ativos)
+    no_rebanho = db.get_all_animal_ids(status="ativo") | db.get_all_animal_ids(status="carencia")
+    resultado = db.parse_pesagens(texto, ids_conhecidos=no_rebanho,
+                                  ja_registradas=db.pesagens_registradas())
     aceitas, rejeitadas = resultado["aceitas"], resultado["rejeitadas"]
 
     m1, m2, m3 = st.columns(3)
@@ -1848,15 +1849,15 @@ def _campo_importar():
                    "Peso errado contamina GMD, projeção de abate e custo por arroba.")
 
     if st.button(f"💾 Gravar {len(aceitas)} pesagem(ns)", type="primary"):
-        gravadas = 0
-        for linha in aceitas:
-            db.add_weighing(db.WeighingCreate(
-                animal_id=linha["animal_id"], weight=linha["peso"], weigh_date=linha["data"],
-                operator=st.session_state.user["name"],
-                notes=f"importado de {arquivo.name}"))
-            gravadas += 1
-        st.success(f"✅ {gravadas} pesagem(ns) importada(s).")
-        st.rerun()
+        try:
+            gravadas = db.importar_pesagens(aceitas, operator=st.session_state.user["name"],
+                                            notes=f"importado de {arquivo.name}")
+        except ValueError as e:
+            st.error(f"🚫 Nada foi gravado. {e}"); return
+        # Sem st.rerun(): ele apagava esta mensagem antes de alguém ler.
+        st.success(f"✅ {gravadas} pesagem(ns) importada(s)."
+                   + (f" {len(aceitas) - gravadas} já estava(m) registrada(s)."
+                      if gravadas < len(aceitas) else ""))
 
 
 def page_campo():

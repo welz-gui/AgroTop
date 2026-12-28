@@ -585,6 +585,33 @@ class TestNegocioPostgres(_ExecutaEmPostgres):
 
     # -- revisão de pesagem e de movimentação ----------------------------------------------
 
+    def test_importar_o_mesmo_arquivo_ao_mesmo_tempo_grava_uma_vez(self):
+        """A trava por animal só é de verdade no Postgres."""
+        self._cenario(
+            """
+            import time
+            from concurrent.futures import ThreadPoolExecutor
+            from repositories import pesagens
+
+            ids = [novo("IM") for _ in range(3)]
+            linhas = [{"animal_id": i, "peso": 377.5, "data": "2026-10-05"} for i in ids]
+
+            # Pausa entre conferir e gravar: sem a trava, todas achariam que nada foi gravado ainda.
+            original = pesagens.add_weighing
+            def devagar(dados):
+                time.sleep(0.2)
+                return original(dados)
+            pesagens.add_weighing = devagar
+            with ThreadPoolExecutor(4) as pool:
+                r = sorted(pool.map(lambda _: db.importar_pesagens(linhas, operator="CI", notes="im"), range(4)))
+            assert r == [0, 0, 0, 3], r
+            total = linha("SELECT COUNT(*) AS c FROM weighings w JOIN animals a ON a.uuid=w.animal_uuid "
+                          "WHERE a.id IN (?,?,?) AND w.weight=?", (*ids, 377.5))["c"]
+            assert total == 3, total
+            assert (ids[0], "2026-10-05", 377.5) in db.pesagens_registradas()
+            """
+        )
+
     def test_cancelar_e_corrigir_pesagem_recalculam_o_peso_atual(self):
         self._cenario(
             """

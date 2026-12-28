@@ -13,7 +13,7 @@ from datetime import date
 from typing import Optional
 
 from . import eventos
-from .conexao import _cache, _conn, _writes
+from .conexao import _cache, _conn, _writes, transacao_unica
 from .revisao import (
     RegistroJaCancelado, RegistroNaoEncontrado, RevisaoNaoPermitida,
     foto, motivo_obrigatorio, recusar_depois_da_saida, versao_do_evento,
@@ -112,6 +112,41 @@ def add_weighing(data: WeighingCreate) -> bool:
         if eh_a_mais_recente:
             con.execute("UPDATE animals SET current_weight=? WHERE id=?", (data.weight, data.animal_id))
     return eh_a_mais_recente
+
+
+def pesagens_registradas() -> set[tuple[str, str, float]]:
+    """(brinco, data, peso) das pesagens vigentes, para a importação reconhecer o que já entrou."""
+    with _conn() as con:
+        rows = con.execute(
+            """SELECT a.id, w.weigh_date, w.weight FROM weighings w
+               JOIN animals a ON a.uuid=w.animal_uuid WHERE w.cancelada_em IS NULL""").fetchall()
+    return {(r["id"], str(r["weigh_date"])[:10], float(r["weight"])) for r in rows}
+
+
+@_writes
+def importar_pesagens(linhas: list[dict], *, operator: str, notes: str) -> int:
+    """Grava as linhas aceitas de um arquivo: todas, ou nenhuma se houver erro. Devolve quantas gravou.
+
+    Pula a que já existe (mesmo animal, data e peso), para o mesmo arquivo importado de novo, ou
+    enviado duas vezes ao mesmo tempo, não duplicar.
+    """
+    gravadas = 0
+    with transacao_unica():
+        # Em ordem, para duas importações travarem os animais na mesma sequência.
+        for linha in sorted(linhas, key=lambda x: (x["animal_id"], x["data"])):
+            with _conn() as con:
+                # Trava o animal: outra importação em curso espera aqui e enxerga o que esta gravou.
+                con.execute("UPDATE animals SET status=status WHERE id=?", (linha["animal_id"],))
+                existe = con.execute(
+                    """SELECT 1 FROM weighings w JOIN animals a ON a.uuid=w.animal_uuid
+                       WHERE a.id=? AND w.weigh_date=? AND w.weight=? AND w.cancelada_em IS NULL""",
+                    (linha["animal_id"], linha["data"], linha["peso"])).fetchone()
+            if existe:
+                continue
+            add_weighing(WeighingCreate(animal_id=linha["animal_id"], weight=linha["peso"],
+                                        weigh_date=linha["data"], operator=operator, notes=notes))
+            gravadas += 1
+    return gravadas
 
 
 def _inserir_pesagem(con, animal_uuid: str, lote_id, data: WeighingCreate, *,

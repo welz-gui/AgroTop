@@ -112,6 +112,7 @@ from repositories.pesagens import (
     calculate_gmd_bulk,  # noqa: F401
     WeighingCreate, _weighings_by_animal, get_weighings, get_weighings_batch, add_weighing, get_all_weighings,  # noqa: F401
     get_weighing_history, cancelar_pesagem, corrigir_pesagem,  # noqa: F401
+    importar_pesagens, pesagens_registradas,  # noqa: F401
     get_average_weighings_by_date, calculate_gmd, get_last_estimate
 )
 from repositories.sanidade import (
