@@ -1298,9 +1298,13 @@ def _campo_trato():
                         insumo_id=p.get("insumo_id"),
                         quantity_unit=p["unit"],
                     )
-                    db.add_feeding_check(check_data)
-                    st.success(f"✅ {p['product_name']} confirmado para {lote_nome}")
-                    st.rerun()
+                    try:
+                        db.add_feeding_check(check_data)
+                    except db.TratoJaConfirmado as e:
+                        st.error(f"🚫 {e}")
+                    else:
+                        st.success(f"✅ {p['product_name']} confirmado para {lote_nome}")
+                        st.rerun()
 
 
 def _campo_chuva():
@@ -1737,7 +1741,10 @@ def _campo_animal():
     _campo_animal_exibir(animal, c)
 
     # ── Passo 3: Ação ─────────────────────────────────────────────────────────
-    _campo_animal_acoes(animal)
+    try:
+        _campo_animal_acoes(animal)
+    except db.AnimalForaDoRebanho as e:
+        st.error(f"🚫 {e}")
 
 
 def _campo_importar():
@@ -2390,7 +2397,8 @@ def _revisar_aplicacao(m: dict):
                     insumo_id=m.get("insumo_id"), notes=m.get("notes") or "",
                     protocol_id=m.get("protocol_id"), principio_ativo=principio, lote_produto=lote,
                     validade_produto=validade.strftime("%Y-%m-%d") if validade else ""), motivo, quem)
-        except (db.TratamentoInvalido, db.AplicacaoNaoEncontrada, db.AplicacaoJaCancelada) as e:
+        except (db.TratamentoInvalido, db.AplicacaoNaoEncontrada, db.AplicacaoJaCancelada,
+                db.RevisaoNaoPermitida) as e:
             st.error(f"🚫 {e}")
         else:
             st.success("✅ Aplicação cancelada." if cancelar else "✅ Aplicação corrigida.")

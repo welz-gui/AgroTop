@@ -14,8 +14,8 @@ from typing import Optional
 from . import eventos
 from .conexao import _cache, _conn, _writes
 from .revisao import (
-    RegistroJaCancelado, RegistroNaoEncontrado, RevisaoNaoPermitida,
-    foto, motivo_obrigatorio, versao_do_evento,
+    AnimalForaDoRebanho, RegistroJaCancelado, RegistroNaoEncontrado, RevisaoNaoPermitida,
+    foto, motivo_obrigatorio, recusar_depois_da_saida, versao_do_evento,
 )
 
 
@@ -282,6 +282,7 @@ def _mover_animal_em(con, animal_id, params: MovementParams, *, corrige_id: Opti
     row = con.execute("SELECT lote_id, uuid FROM animals WHERE id=?", (animal_id,)).fetchone()
     if row is None:
         raise ValueError(f"Animal {animal_id} não encontrado.")
+    recusar_depois_da_saida(con, row["uuid"], params.movement_date)
     from_lote = row["lote_id"]
     _confere_origem(params, {animal_id: from_lote})
     # Mudar de piquete pode mudar de propriedade — a B6 vai tratar isso como
@@ -365,6 +366,11 @@ def move_animals_bulk(animal_ids: list, params: MovementParams) -> dict:
 
             from_lote = animal_data[animal_id]["lote_id"]
             uuid = animal_data[animal_id]["uuid"]
+            try:
+                recusar_depois_da_saida(con, uuid, params.movement_date)
+            except AnimalForaDoRebanho:
+                erros.append(animal_id)
+                continue
 
             update_animals_args.append((params.to_lote_id, to_property_id, animal_id))
 

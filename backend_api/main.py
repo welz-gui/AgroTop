@@ -11,10 +11,14 @@ from datetime import date
 import hashlib
 from urllib.parse import quote
 import json
+import logging
 import re
+import sqlite3
 from typing import Annotated, Any, Optional
 
+import psycopg2.errors
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -94,6 +98,7 @@ from database import (
     AGE_SOURCES,
     FeedingCheckData,
     LoteData,
+    TratoJaConfirmado,
     add_feeding_check,
     add_lote,
     add_photo,
@@ -199,6 +204,28 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
+
+
+@app.exception_handler(sqlite3.IntegrityError)
+@app.exception_handler(psycopg2.errors.ForeignKeyViolation)
+async def _referencia_invalida(_request: Request, exc: Exception) -> JSONResponse:
+    """Referência a algo que não existe (ex.: piquete ou protocolo apagado depois que o app o leu).
+    Repetir não resolve: com 500 o app reenviaria para sempre; com 422 ele guarda para revisar."""
+    if isinstance(exc, sqlite3.IntegrityError) and "FOREIGN KEY" not in str(exc):
+        raise exc
+    logging.getLogger("uvicorn.error").error("Registro recusado pelo banco", exc_info=exc)
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={"detail": "Algo ligado a este registro (piquete, protocolo) não existe mais no "
+                           "servidor. Atualize os dados e registre de novo."})
+
+
+@app.exception_handler(RequestValidationError)
+async def _entrada_invalida(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Igual ao padrão do FastAPI, sem devolver o valor recebido: infinito não cabe em JSON (virava
+    500) e a entrada pode ser uma senha."""
+    erros = [{k: v for k, v in e.items() if k in ("type", "loc", "msg")} for e in exc.errors()]
+    return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content={"detail": erros})
 
 
 @app.get("/health")
@@ -457,6 +484,8 @@ def register_pesagem(
                 method=data.method,
                 notes=data.notes,
             ))
+        except RevisaoNaoPermitida as exc:
+            raise _erro_da_revisao(exc)
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -864,7 +893,10 @@ def confirmar_trato(
         insumo_id=plan.get("insumo_id"),
         quantity_unit=plan["unit"],
     )
-    add_feeding_check(check_data)
+    try:
+        add_feeding_check(check_data)
+    except TratoJaConfirmado as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     return {"ok": True}
 
 
@@ -968,7 +1000,7 @@ def register_medicamento(
                 lote_produto=data.lote or "",
                 validade_produto=data.validade or "",
             ))
-        except TratamentoInvalido as exc:
+        except (TratamentoInvalido, RevisaoNaoPermitida) as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=str(exc),
@@ -1223,7 +1255,8 @@ def corrigir_aplicacao(
                     validade_produto=data.validade or "",
                 ),
                 data.motivo, user.get("username", ""), origem="app")
-        except (AplicacaoNaoEncontrada, AplicacaoJaCancelada, TratamentoInvalido) as exc:
+        except (AplicacaoNaoEncontrada, AplicacaoJaCancelada, TratamentoInvalido,
+                RevisaoNaoPermitida) as exc:
             raise _erro_da_revisao(exc)
         carencia_ate = get_withdrawal_end(animal_id)
         return {"carencia_ate": carencia_ate.isoformat() if carencia_ate is not None else None,
