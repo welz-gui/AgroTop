@@ -25,6 +25,10 @@ hoje é de aproximadamente 30 %.
 - vedação de movimentação de animais não identificados a partir de **01/01/2033**;
 - o Rio Grande do Sul pode **antecipar** etapas.
 
+> **Atualização de 28/12/2026:** a Portaria SDA/MAPA 1.730/2026 adiou o cronograma em um ano: sistemas
+> estaduais até 31/12/2027, identificação progressiva a partir de 2028 e vedação a partir de
+> **01/01/2034**. As datas acima são as que valiam quando esta decisão foi tomada.
+
 ### O que o schema atual impede
 
 | Exigência | Situação hoje |

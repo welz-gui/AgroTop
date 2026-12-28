@@ -12,7 +12,7 @@ as avalia. Regra nova não exige deploy.
 
 A regra que vale em 2027 não é a que vale em 2030 — o próprio PNIB tem prazos
 escalonados, com identificação obrigatória para trânsito só a partir de
-**01/01/2033**. Avaliar sempre pela regra de hoje reescreveria o passado: uma
+**01/01/2034**. Avaliar sempre pela regra de hoje reescreveria o passado: uma
 movimentação de 2027 seria julgada por norma que ainda não existia.
 
 Por isso `avaliar` recebe a **data de referência**, e não assume hoje.

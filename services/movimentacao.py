@@ -145,7 +145,7 @@ def pre_validar_saida(movimentacao: dict, animais: list[dict],
         "hoje": "AAAA-MM-DD",
         "animais_em_outra_movimentacao": [uuid, ...],
         "eventos_pendentes_de_sincronizacao": int,
-        "identificacao_obrigatoria": bool,   # §4.1 vira exigível em 2033
+        "identificacao_obrigatoria": bool,   # §4.1 vira exigível em 2034
     }
 
     Chave ausente no contexto faz a validação correspondente ser **pulada**,

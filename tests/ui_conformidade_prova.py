@@ -16,7 +16,7 @@ mantenedor (R31):
   uuid, ou por código único (`por_codigo()`). Sem ela, toda divergência
   visual×eletrônico desapareceria da dimensão "Sem divergência de
   dispositivo".
-- **A regra "antes de 2033" não pode virar pendência crítica por engano**:
+- **A regra "antes de 2034" não pode virar pendência crítica por engano**:
   isso já é comportamento de `services/conformidade.py` (testado em
   `tests/test_conformidade.py`), mas só se prova de verdade quando a data
   de referência real (`date.today()`) é passada — não uma fixture.
@@ -102,14 +102,14 @@ class TestConformidadeNaTela(unittest.TestCase):
         self.assertRegex(rotulo, r"\d+[.,]\d/100",
                          f"escore não apareceu no rótulo: {rotulo}")
 
-    def test_antes_de_2033_falta_de_id_oficial_nao_e_pendencia_critica(self):
+    def test_antes_de_2034_falta_de_id_oficial_nao_e_pendencia_critica(self):
         """A data de referência real (hoje, 2026) precisa chegar certa no
         adaptador — se caísse em None ou numa data errada, a regra do prazo
         (services/conformidade.py, já testada em unidade) não teria como
-        agir, e a ausência de identificação oficial (esperada até 2033)
+        agir, e a ausência de identificação oficial (esperada até 2034)
         viraria pendência crítica por engano."""
         resultado = self._cadeia()
-        self.assertEqual(resultado["prazo_relevante"], "2033-01-01")
+        self.assertEqual(resultado["prazo_relevante"], "2034-01-01")
         mensagens_criticas = " ".join(resultado["pendencias_criticas"])
         self.assertNotIn("identificação oficial", mensagens_criticas)
 

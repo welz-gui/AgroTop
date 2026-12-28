@@ -46,15 +46,15 @@ class TestVigencia(BaseB5):
     """A parte que se esquece — e que reescreveria o passado se faltasse."""
 
     def test_regra_futura_nao_dispara_hoje(self):
-        """O PNIB só exige identificação para trânsito a partir de 2033."""
+        """O PNIB só exige identificação para trânsito a partir de 2034."""
         self._criar("Identificação obrigatória",
                     nivel="bloqueio", evento_aplicacao="movimentacao",
-                    data_inicial="2033-01-01",
+                    data_inicial="2034-01-01",
                     condicao={"campo": "tem_id", "operador": "igual", "valor": False})
         ctx = {"evento_aplicacao": "movimentacao", "tem_id": False}
 
         hoje = regras.aplicar_a(ctx, evento="movimentacao", referencia="2026-08-03")
-        futuro = regras.aplicar_a(ctx, evento="movimentacao", referencia="2033-06-01")
+        futuro = regras.aplicar_a(ctx, evento="movimentacao", referencia="2034-06-01")
 
         self.assertEqual(len(hoje["disparadas"]), 0)
         self.assertTrue(hoje["pode_prosseguir"])
@@ -213,7 +213,7 @@ class TestSimulacao(BaseB5):
         self.assertEqual(s["percentual"], 50.0)
 
     def test_simular_regra_futura_avisa_que_nao_vigora(self):
-        rid = self._criar("Futura", nivel="bloqueio", data_inicial="2033-01-01")
+        rid = self._criar("Futura", nivel="bloqueio", data_inicial="2034-01-01")
         s = regras.simular_regra(rid, [{"id": "A"}], referencia="2026-08-03")
         self.assertFalse(s["vigente_na_data"])
         self.assertEqual(s["atingidos"], 0)

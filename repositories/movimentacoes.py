@@ -116,7 +116,7 @@ def pre_validar(
     """Roda a pré-validação do §8.3 **sem gravar nada**.
 
     `identificacao_obrigatoria` é `False` por ora: o §4.1 só torna a
-    identificação exigível para trânsito a partir de **01/01/2033**, e o formato
+    identificação exigível para trânsito a partir de **01/01/2034**, e o formato
     oficial ainda não foi publicado (§23). Vira `True` por configuração, não por
     mudança de código.
     """

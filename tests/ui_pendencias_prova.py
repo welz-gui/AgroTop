@@ -6,7 +6,7 @@ travam é a **decisão de interface**, e ela é uma só, repetida em três forma
 > **Pendência com prazo futuro não pode se parecer com irregularidade.**
 
 `sem_identificacao_oficial` lista o rebanho inteiro e só vira exigência em
-**01/01/2033** (§4.1), com formato ainda não publicado (§23). Se ela contar
+**01/01/2034** (§4.1), com formato ainda não publicado (§23). Se ela contar
 como alerta, o badge fica permanentemente alto e deixa de ser lido — o mesmo
 erro que a dívida da fila de sincronização já produziu no §8.
 
@@ -77,7 +77,7 @@ class TestPainelPendencias(unittest.TestCase):
                           f"pendência '{chave}' ({len(ids)}) não apareceu")
 
     def test_prazo_futuro_nao_e_marcado_como_irregularidade(self):
-        """§4.1 só é exigível em 2033. Marcar como 🔴 hoje seria mentir sobre a
+        """§4.1 só é exigível em 2034. Marcar como 🔴 hoje seria mentir sobre a
         situação da fazenda."""
         pend = db.nascimentos.pendencias()
         self.assertTrue(pend["sem_identificacao_oficial"],
@@ -91,9 +91,9 @@ class TestPainelPendencias(unittest.TestCase):
 
     def test_o_prazo_aparece_escrito(self):
         """O número sozinho engana. '12 sem identificação oficial' parece
-        irregularidade até se ler que a exigência começa em 2033."""
+        irregularidade até se ler que a exigência começa em 2034."""
         at = self._tela()
-        self.assertIn("2033", self._texto(at),
+        self.assertIn("2034", self._texto(at),
                       "o painel não disse a partir de quando a exigência vale")
 
     def test_pendencia_de_prazo_futuro_fica_fora_do_contador(self):
@@ -110,7 +110,7 @@ class TestPainelPendencias(unittest.TestCase):
         badge = rotulos[0]
         n_oficial = len(pend["sem_identificacao_oficial"])
         self.assertNotIn(f"🔴{n_oficial}", badge,
-                         f"o badge {badge!r} absorveu as pendências de 2033")
+                         f"o badge {badge!r} absorveu as pendências de 2034")
 
 
 if __name__ == "__main__":

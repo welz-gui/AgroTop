@@ -82,7 +82,7 @@ de ser, e o histórico da virada está no [ROADMAP](ROADMAP.md).
 - **🔔 Alertas** — duas abas, porque são duas perguntas: **operacionais** (animais
   sumidos, carência, prontos para abate, estoque baixo, e o **motor de recomendações**, que
   mostra o motivo e os números de cada sugestão) e **conformidade §7.3** — o que falta nos
-  dados, com o prazo de cada exigência. Pendência que só vale a partir de 2033 aparece
+  dados, com o prazo de cada exigência. Pendência que só vale a partir de 2034 aparece
   como ⏳ e **fica fora do contador**: número que nunca zera ninguém lê.
 - **⚙️ Admin** — usuários, edição direta de dados, e **mudança de status com máquina de
   estados**: sair de um estado final exige autorização e justificativa, que vão para a
