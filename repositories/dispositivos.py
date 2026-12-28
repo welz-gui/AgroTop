@@ -19,7 +19,7 @@ from typing import Optional
 from services.dispositivos import expandir_faixa
 from services.estados_dispositivo import conferir_codigos, transicao_permitida
 
-from . import eventos, identificadores
+from . import escopo, eventos, identificadores
 from .conexao import _cache, _conn, _writes, _quote_ident
 
 TIPOS = ("brinco_visual", "boton", "conjunto", "outro")
@@ -91,6 +91,14 @@ def importar_lote(inicio: str, fim: str, *, lote: str,
             "total_na_faixa": len(numeros)}
 
 
+def _do_escopo(con, animal_uuid: Optional[str]) -> bool:
+    """O brinco em estoque é do cadastro todo; aplicado, é da propriedade do animal."""
+    if not animal_uuid or escopo.propriedade() is None:
+        return True
+    so, p = escopo.sql("property_id")
+    return con.execute("SELECT 1 FROM animals WHERE uuid=?" + so, (animal_uuid, *p)).fetchone() is not None
+
+
 @_writes
 def mudar_status(dispositivo_id: str, novo: str, *, motivo: str = "",
                  usuario: str = "", tem_autorizacao: bool = False) -> dict:
@@ -100,9 +108,10 @@ def mudar_status(dispositivo_id: str, novo: str, *, motivo: str = "",
     """
     with _conn() as con:
         row = con.execute(
-            "SELECT status, codigo_visual FROM dispositivos WHERE id=?",
+            "SELECT status, codigo_visual, animal_uuid FROM dispositivos WHERE id=?",
             (dispositivo_id,)).fetchone()
-    if row is None:
+        visivel = row is not None and _do_escopo(con, row["animal_uuid"])
+    if not visivel:
         return {"ok": False, "erro": "Dispositivo não encontrado."}
 
     atual = row["status"]
@@ -156,8 +165,9 @@ def aplicar(dispositivo_id: str, animal_uuid: str, *,
             "SELECT * FROM dispositivos WHERE id=?", (dispositivo_id,)).fetchone()
         if d is None:
             return {"ok": False, "erro": "Dispositivo não encontrado."}
+        so, p = escopo.sql("property_id")
         existe = con.execute(
-            "SELECT 1 FROM animals WHERE uuid=?", (animal_uuid,)).fetchone()
+            "SELECT 1 FROM animals WHERE uuid=?" + so, (animal_uuid, *p)).fetchone()
         if existe is None:
             return {"ok": False, "erro": "Animal não encontrado."}
 
@@ -221,7 +231,9 @@ def por_codigo(codigo_visual: str) -> Optional[dict]:
             "SELECT * FROM dispositivos WHERE codigo_visual=? "
             "AND status NOT IN ('inutilizado','devolvido','cancelado')",
             (codigo_visual,)).fetchone()
-    return dict(row) if row else None
+        if row is None or not _do_escopo(con, row["animal_uuid"]):
+            return None
+    return dict(row)
 
 
 @_cache

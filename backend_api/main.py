@@ -27,6 +27,7 @@ from slowapi.util import get_remote_address
 
 from backend_api.auth import (
     authenticate_user,
+    claims_do_cabecalho,
     create_access_token,
     create_refresh_token,
     exigir_admin,
@@ -118,7 +119,7 @@ from database import (
     previsao_estoque,
     set_lote_poligono,
 )
-from repositories import contexto
+from repositories import contexto, escopo
 from repositories.animais import (
     cancelar_movimentacao, corrigir_movimentacao, get_all_animals, get_all_animal_ids, get_animal,
     get_movements, move_animals_bulk, movimentacao_revisavel, MovementParams, OrigemDivergente,
@@ -197,13 +198,17 @@ async def _contexto_da_requisicao(request: Request):
     """Toda escrita que passa pela API é do app: grava origem `app` e o aparelho declarado
     (`repositories/contexto.py`, PNIB §6.2 e §14.1). É assíncrona de propósito: roda no mesmo contexto
     em que o endpoint (síncrono, numa thread) é despachado, então o valor chega a ele; ao fim da
-    requisição o contexto volta ao que era."""
+    requisição o contexto volta ao que era.
+
+    Também define aqui a propriedade que a pessoa pode ver (`repositories/escopo.py`)."""
     bruto = request.headers.get("X-Device-Id", "")
     tokens = contexto.definir("app", bruto if _APARELHO_VALIDO.fullmatch(bruto) else None)
+    anterior = escopo.definir(claims_do_cabecalho(request.headers.get("Authorization")))
     try:
         yield
     finally:
         contexto.restaurar(tokens)
+        escopo.restaurar(anterior)
 
 
 app = FastAPI(
@@ -236,6 +241,11 @@ async def _referencia_invalida(_request: Request, exc: Exception) -> JSONRespons
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"detail": "Algo ligado a este registro (piquete, protocolo) não existe mais no "
                            "servidor. Atualize os dados e registre de novo."})
+
+
+@app.exception_handler(escopo.ForaDoEscopo)
+async def _fora_do_escopo(_request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(exc)})
 
 
 @app.exception_handler(RequestValidationError)
@@ -959,6 +969,8 @@ def list_medicamentos(
     _user: Annotated[dict[str, Any], Depends(get_current_user)],
 ) -> dict[str, Any]:
     """Lista aplicações e a maior data de carência ativa do animal."""
+    if get_animal(animal_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Animal não encontrado.")
     carencia_ate = get_withdrawal_end(animal_id)
     aplicacoes = get_medications(animal_id)
     return {
