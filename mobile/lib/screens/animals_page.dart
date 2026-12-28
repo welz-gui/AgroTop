@@ -146,10 +146,11 @@ class _AnimalsPageState extends State<AnimalsPage> with WidgetsBindingObserver {
 
   Future<void> _mostrarFila(SyncReport report) async {
     final recusados = await _offlineQueue.getRecusados();
+    final deOutros = await _offlineQueue.deOutros();
     if (!mounted) return;
     final acao = await showDialog<AcaoRecusado>(
       context: context,
-      builder: (_) => SyncReportDialog(report: report, recusados: recusados),
+      builder: (_) => SyncReportDialog(report: report, recusados: recusados, deOutros: deOutros),
     );
     if (acao == null || !mounted) return;
     if (acao.tentar) {
@@ -316,6 +317,33 @@ class _AnimalsPageState extends State<AnimalsPage> with WidgetsBindingObserver {
   }
 
   Future<void> _logout() async {
+    await _loadPendingQueueCount();
+    if (!mounted) return;
+    final guardados = _pendingQueueCount + _recusadosCount;
+    if (guardados > 0) {
+      final sair = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Sair com registros não enviados?'),
+          content: Text(
+            '$guardados registro(s) seu(s) ainda não chegaram ao servidor. Eles ficam guardados '
+            'neste aparelho e só vão quando você entrar de novo aqui.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Voltar'),
+            ),
+            TextButton(
+              key: const ValueKey('confirmar-saida'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Sair'),
+            ),
+          ],
+        ),
+      );
+      if (sair != true) return;
+    }
     try {
       await widget.api.logout();
     } finally {
