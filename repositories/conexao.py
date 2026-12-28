@@ -14,6 +14,7 @@ import os
 import sqlite3
 import threading
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 FORCE_SQLITE_ENV = "AGROTOP_FORCE_SQLITE"
 
@@ -231,8 +232,38 @@ def _devolver(con, quebrada: bool) -> None:
     con.close()          # SQLite não é agrupado: abrir arquivo local é barato
 
 
+# Conexão da `transacao_unica()` em curso nesta requisição (None fora dela).
+_da_transacao: ContextVar = ContextVar("agrotop_transacao", default=None)
+
+
+@contextmanager
+def transacao_unica():
+    """Todo `_conn()` aberto aqui dentro usa a MESMA conexão e entra numa transação só: grava tudo
+    ao sair, ou nada se houver erro.
+
+    ⚠️ Um erro de `_conn()` interno precisa chegar até aqui. Capturá-lo e seguir gravaria o que ele
+    deixou pela metade.
+    """
+    try:
+        with _conn() as con:
+            if not isinstance(con, _PGConn):
+                con.execute("BEGIN IMMEDIATE")      # o _PGConn abre sozinho na primeira escrita
+            token = _da_transacao.set(con)
+            try:
+                yield
+            finally:
+                _da_transacao.reset(token)
+    finally:
+        # O `@_writes` limpou o cache antes do commit; quem leu nesse meio-tempo guardou o antigo.
+        clear_cache()
+
+
 @contextmanager
 def _conn():
+    em_curso = _da_transacao.get()
+    if em_curso is not None:
+        yield em_curso      # quem abriu a transação é que faz commit, rollback e devolve
+        return
     con = _emprestar()
     quebrada = False
     try:
