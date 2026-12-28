@@ -15,6 +15,9 @@ class StoredTokens {
   final String refreshToken;
 }
 
+/// Quem está usando o app neste aparelho. `id` é o do servidor; `nome` é o login.
+typedef UsuarioDoApp = ({String id, String nome});
+
 abstract interface class TokenStore {
   Future<StoredTokens?> read();
   Future<void> write(StoredTokens tokens);
@@ -84,23 +87,35 @@ class ApiClient {
   final String baseUrl;
   Future<String?>? _idDoAparelho;
   StoredTokens? _tokens;
+  UsuarioDoApp? _usuario;
 
-  /// O papel vem no próprio token de acesso, renovado pelo servidor. Aqui só decide o que a tela
-  /// oferece: quem barra é a API (403). Token ilegível conta como não operador, e a API responde.
-  bool get ehOperador {
-    try {
-      final payload = _tokens!.accessToken.split('.')[1];
-      final claims = jsonDecode(
-        utf8.decode(base64Url.decode(base64Url.normalize(payload))),
-      );
-      return (claims as Map)['role'] == 'operator';
-    } catch (_) {
-      return false;
+  /// O último a entrar neste aparelho. Continua valendo com a sessão vencida: o registro feito
+  /// nessa hora ainda é dele, e não de quem entrar depois.
+  UsuarioDoApp? get usuario => _usuario;
+
+  void _definirSessao(StoredTokens? tokens) {
+    _tokens = tokens;
+    final claims = _claims;
+    if (claims?['sub'] case final String id) {
+      _usuario = (id: id, nome: claims!['username']?.toString() ?? id);
     }
   }
 
+  Map<dynamic, dynamic>? get _claims {
+    try {
+      final payload = _tokens!.accessToken.split('.')[1];
+      return jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(payload)))) as Map;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// O papel vem no próprio token de acesso, renovado pelo servidor. Aqui só decide o que a tela
+  /// oferece: quem barra é a API (403). Token ilegível conta como não operador, e a API responde.
+  bool get ehOperador => _claims?['role'] == 'operator';
+
   Future<bool> restoreSession() async {
-    _tokens = await tokenStore.read();
+    _definirSessao(await tokenStore.read());
     return _tokens != null;
   }
 
@@ -121,7 +136,7 @@ class ApiClient {
       accessToken: body['access_token'] as String,
       refreshToken: body['refresh_token'] as String,
     );
-    _tokens = tokens;
+    _definirSessao(tokens);
     await tokenStore.write(tokens);
     return LoginResult(
       SessionUser.fromJson(body['user'] as Map<String, dynamic>),
@@ -1259,15 +1274,12 @@ class ApiClient {
 
     tokens = await _refresh(tokens.refreshToken);
     response = await send(cabecalhos(tokens));
-    if (response.statusCode == 401) {
-      _tokens = null;
-      await tokenStore.clear();
-    }
+    if (response.statusCode == 401) await _encerrarSessao(tokens.refreshToken);
     return response;
   }
 
   Future<StoredTokens> _requireTokens() async {
-    _tokens ??= await tokenStore.read();
+    if (_tokens == null) _definirSessao(await tokenStore.read());
     if (_tokens == null) {
       throw const ApiException(
         'Sessão ausente. Entre novamente.',
@@ -1275,6 +1287,14 @@ class ApiClient {
       );
     }
     return _tokens!;
+  }
+
+  /// Só encerra a sessão que o servidor recusou: enquanto a resposta vinha, outra pessoa pode ter
+  /// entrado no aparelho.
+  Future<void> _encerrarSessao(String refreshToken) async {
+    if (_tokens?.refreshToken != refreshToken) return;
+    _tokens = null;
+    await tokenStore.clear();
   }
 
   Future<StoredTokens> _refresh(String refreshToken) async {
@@ -1288,10 +1308,7 @@ class ApiClient {
       // Só um "não" do servidor ao token encerra a sessão. Servidor fora do ar (5xx, 429) não: o
       // token ainda vale, e a fila offline ainda precisa dele quando o servidor voltar.
       final tokenRecusado = const {400, 401, 403}.contains(response.statusCode);
-      if (tokenRecusado) {
-        _tokens = null;
-        await tokenStore.clear();
-      }
+      if (tokenRecusado) await _encerrarSessao(refreshToken);
       throw ApiException(
         _message(
           body,
@@ -1302,11 +1319,15 @@ class ApiClient {
         statusCode: response.statusCode,
       );
     }
+    // Saiu, ou outra pessoa entrou, enquanto o servidor respondia: não reviver a sessão antiga.
+    if (_tokens?.refreshToken != refreshToken) {
+      throw const ApiException('Sessão encerrada. Entre novamente.', statusCode: 401);
+    }
     final tokens = StoredTokens(
       accessToken: body['access_token'] as String,
       refreshToken: refreshToken,
     );
-    _tokens = tokens;
+    _definirSessao(tokens);
     await tokenStore.write(tokens);
     return tokens;
   }

@@ -18,6 +18,8 @@ class QueueItem {
     this.tentativas = 0,
     this.ultimoErro,
     this.motivoRecusa,
+    this.usuarioId,
+    this.usuarioNome,
   });
 
   final int? id;
@@ -32,6 +34,10 @@ class QueueItem {
   /// Preenchido = o servidor recusou: não é reenviado sozinho, espera a pessoa revisar.
   final String? motivoRecusa;
 
+  /// De quem é o registro. Nulo só no que foi guardado antes de a fila separar por usuário.
+  final String? usuarioId;
+  final String? usuarioNome;
+
   Map<String, dynamic> toMap() => {
     if (id != null) 'id': id,
     'client_uuid': clientUuid,
@@ -43,6 +49,8 @@ class QueueItem {
     'ultimo_erro': ultimoErro,
     // Só quando há recusa: assim um item novo grava também num banco sem a coluna.
     if (motivoRecusa != null) 'motivo_recusa': motivoRecusa,
+    if (usuarioId != null) 'usuario_id': usuarioId,
+    if (usuarioNome != null) 'usuario_nome': usuarioNome,
   };
 
   factory QueueItem.fromMap(Map<String, dynamic> map) => QueueItem(
@@ -55,10 +63,11 @@ class QueueItem {
     tentativas: (map['tentativas'] as num?)?.toInt() ?? 0,
     ultimoErro: map['ultimo_erro'] as String?,
     motivoRecusa: map['motivo_recusa'] as String?,
+    usuarioId: map['usuario_id'] as String?,
+    usuarioNome: map['usuario_nome'] as String?,
   );
 
-  QueueItem _comRecusa(String? motivo) =>
-      QueueItem.fromMap({...toMap(), 'motivo_recusa': motivo});
+  QueueItem _com(Map<String, dynamic> campos) => QueueItem.fromMap({...toMap(), ...campos});
 
   Map<String, dynamic> get payload {
     try {
@@ -109,9 +118,9 @@ class SqfliteQueueStorage implements OfflineQueueStorage {
   final Future<Database> Function() _databaseOpener;
   Database? _database;
 
-  /// Versão 2: coluna `motivo_recusa`.
+  /// Versão 2: coluna `motivo_recusa`. Versão 3: de quem é o registro.
   static final opcoes = OpenDatabaseOptions(
-    version: 2,
+    version: 3,
     onCreate: (db, version) => db.execute('''
       CREATE TABLE fila_pendente (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -122,11 +131,18 @@ class SqfliteQueueStorage implements OfflineQueueStorage {
         criado_em TEXT NOT NULL,
         tentativas INTEGER NOT NULL DEFAULT 0,
         ultimo_erro TEXT,
-        motivo_recusa TEXT
+        motivo_recusa TEXT,
+        usuario_id TEXT,
+        usuario_nome TEXT
       )
     '''),
-    onUpgrade: (db, antiga, nova) =>
-        db.execute('ALTER TABLE fila_pendente ADD COLUMN motivo_recusa TEXT'),
+    onUpgrade: (db, antiga, nova) async {
+      if (antiga < 2) await db.execute('ALTER TABLE fila_pendente ADD COLUMN motivo_recusa TEXT');
+      if (antiga < 3) {
+        await db.execute('ALTER TABLE fila_pendente ADD COLUMN usuario_id TEXT');
+        await db.execute('ALTER TABLE fila_pendente ADD COLUMN usuario_nome TEXT');
+      }
+    },
   );
 
   static Future<Database> _defaultOpenDb() async {
@@ -186,17 +202,7 @@ class MemoryQueueStorage implements OfflineQueueStorage {
   Future<void> insert(QueueItem item) async {
     final withId = item.id != null
         ? item
-        : QueueItem(
-            id: _nextId++,
-            clientUuid: item.clientUuid,
-            endpoint: item.endpoint,
-            metodo: item.metodo,
-            payloadJson: item.payloadJson,
-            criadoEm: item.criadoEm,
-            tentativas: item.tentativas,
-            ultimoErro: item.ultimoErro,
-            motivoRecusa: item.motivoRecusa,
-          );
+        : item._com({'id': _nextId++});
     _items.add(withId);
   }
 
@@ -213,17 +219,7 @@ class MemoryQueueStorage implements OfflineQueueStorage {
     final index = _items.indexWhere((item) => item.id == id);
     if (index >= 0) {
       final old = _items[index];
-      _items[index] = QueueItem(
-        id: old.id,
-        clientUuid: old.clientUuid,
-        endpoint: old.endpoint,
-        metodo: old.metodo,
-        payloadJson: old.payloadJson,
-        criadoEm: old.criadoEm,
-        tentativas: old.tentativas + 1,
-        ultimoErro: error,
-        motivoRecusa: old.motivoRecusa,
-      );
+      _items[index] = old._com({'tentativas': old.tentativas + 1, 'ultimo_erro': error});
     }
   }
 
@@ -231,7 +227,7 @@ class MemoryQueueStorage implements OfflineQueueStorage {
   Future<void> marcarRecusa(int id, String? motivo) async {
     final index = _items.indexWhere((item) => item.id == id);
     if (index < 0) return;
-    _items[index] = _items[index]._comRecusa(motivo);
+    _items[index] = _items[index]._com({'motivo_recusa': motivo});
   }
 
   @override
@@ -301,10 +297,16 @@ class OfflineQueue {
   OfflineQueue({
     OfflineQueueStorage? storage,
     Future<Database> Function()? databaseOpener,
+    UsuarioDoApp? Function()? usuario,
   }) : _storage = storage ??
-            SqfliteQueueStorage(databaseOpener: databaseOpener);
+            SqfliteQueueStorage(databaseOpener: databaseOpener),
+       _usuario = usuario ?? (() => null);
 
   final OfflineQueueStorage _storage;
+
+  /// Quem está usando o app agora: o registro é guardado no nome dele, e só o login dele o envia.
+  /// Enviado com outro login, o servidor gravaria a autoria errada.
+  final UsuarioDoApp? Function() _usuario;
   bool _isSyncing = false;
 
   /// Chaves que uma tela está enviando agora: a sincronização não as manda em paralelo. Vive só na
@@ -335,7 +337,7 @@ class OfflineQueue {
       payloadJson: jsonEncode(payload),
       criadoEm: DateTime.now(),
     );
-    await _storage.insert(item);
+    await _inserir(item);
     return clientUuid;
   }
 
@@ -376,7 +378,7 @@ class OfflineQueue {
       payloadJson: jsonEncode(payload),
       criadoEm: DateTime.now(),
     );
-    await _storage.insert(item);
+    await _inserir(item);
     return clientUuid;
   }
 
@@ -407,7 +409,7 @@ class OfflineQueue {
       payloadJson: jsonEncode(payload),
       criadoEm: DateTime.now(),
     );
-    await _storage.insert(item);
+    await _inserir(item);
     return clientUuid;
   }
 
@@ -450,18 +452,35 @@ class OfflineQueue {
       payloadJson: jsonEncode(payload),
       criadoEm: DateTime.now(),
     );
-    await _storage.insert(item);
+    await _inserir(item);
     return chave;
+  }
+
+  Future<void> _inserir(QueueItem item) {
+    final dono = _usuario();
+    return _storage.insert(item._com({'usuario_id': dono?.id, 'usuario_nome': dono?.nome}));
+  }
+
+  /// Item sem dono veio da versão anterior do app, que não guardava isso: vai com quem entrar.
+  bool _meu(QueueItem i) => i.usuarioId == null || i.usuarioId == _usuario()?.id;
+
+  /// Registros de outras pessoas guardados neste aparelho: login -> quantos.
+  Future<Map<String, int>> deOutros() async {
+    final total = <String, int>{};
+    for (final i in await _storage.getAll()) {
+      if (!_meu(i)) total.update(i.usuarioNome ?? i.usuarioId!, (n) => n + 1, ifAbsent: () => 1);
+    }
+    return total;
   }
 
   Future<int> countPending() async => (await getPendingItems()).length;
 
   /// O que ainda vai ser enviado. Os recusados ficam de fora: ver [getRecusados].
   Future<List<QueueItem>> getPendingItems() async =>
-      (await _storage.getAll()).where((i) => i.motivoRecusa == null).toList(growable: false);
+      (await _storage.getAll()).where((i) => _meu(i) && i.motivoRecusa == null).toList(growable: false);
 
   Future<List<QueueItem>> getRecusados() async =>
-      (await _storage.getAll()).where((i) => i.motivoRecusa != null).toList(growable: false);
+      (await _storage.getAll()).where((i) => _meu(i) && i.motivoRecusa != null).toList(growable: false);
 
   /// Devolve um recusado à fila, com a mesma chave: o que foi recusado não chegou a ser gravado.
   Future<void> reabrir(int id) => _storage.marcarRecusa(id, null);
@@ -544,6 +563,7 @@ class OfflineQueue {
       );
     }
     _isSyncing = true;
+    final dono = _usuario()?.id;
     try {
       final items = (await getPendingItems())
           .where((item) => !_emEnvio.contains(item.clientUuid))
@@ -557,6 +577,8 @@ class OfflineQueue {
 
       for (var i = 0; i < items.length; i++) {
         final item = items[i];
+        // Outra pessoa entrou no meio da sincronização: o resto espera o login do dono.
+        if (_usuario()?.id != dono) break;
         if (networkFailed) {
           pendentes.add(
             SyncItemPending(

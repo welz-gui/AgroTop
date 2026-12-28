@@ -46,7 +46,7 @@ class _AgroTopAppState extends State<AgroTopApp> {
           tokenStore: const SecureTokenStore(),
           deviceIdStore: const SecureDeviceIdStore(),
         );
-    _offlineQueue = widget.offlineQueue ?? OfflineQueue();
+    _offlineQueue = widget.offlineQueue ?? OfflineQueue(usuario: () => _api.usuario);
     _shallowCache = widget.shallowCache ?? ShallowCache(widget.preferences);
     _themeMode = switch (widget.preferences.getString(_themeKey)) {
       'light' => ThemeMode.light,

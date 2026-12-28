@@ -6,12 +6,20 @@ import '../offline_queue.dart';
 typedef AcaoRecusado = ({QueueItem item, bool tentar});
 
 class SyncReportDialog extends StatelessWidget {
-  const SyncReportDialog({super.key, required this.report, this.recusados = const []});
+  const SyncReportDialog({
+    super.key,
+    required this.report,
+    this.recusados = const [],
+    this.deOutros = const {},
+  });
 
   final SyncReport report;
 
   /// Todos os recusados guardados no aparelho, não só os desta rodada.
   final List<QueueItem> recusados;
+
+  /// Registros de outras pessoas neste aparelho (login -> quantos).
+  final Map<String, int> deOutros;
 
   @override
   Widget build(BuildContext context) {
@@ -86,6 +94,20 @@ class SyncReportDialog extends StatelessWidget {
                     .toList(growable: false),
                 emptyMessage: 'Nenhum item rejeitado.',
               ),
+              if (deOutros.isNotEmpty) ...[
+                const Divider(height: 24),
+                _buildSection(
+                  context,
+                  title: 'De outras pessoas neste aparelho',
+                  icon: Icons.people_outline,
+                  iconColor: theme.colorScheme.onSurfaceVariant,
+                  items: [
+                    for (final MapEntry(key: nome, value: n) in deOutros.entries)
+                      Text('• $nome: $n registro(s). Só vão com o login dessa pessoa.'),
+                  ],
+                  emptyMessage: '',
+                ),
+              ],
             ],
           ),
         ),
