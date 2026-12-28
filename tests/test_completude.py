@@ -109,6 +109,12 @@ class TestCompletudeMensal(unittest.TestCase):
 
         self.assertEqual(resultado["intervalos_uteis_gmd"], 0.5)
 
+    def test_intervalo_util_nao_conta_pesagem_estimada(self):
+        pesagens = [_pesagem("a", "2026-02-01"), {**_pesagem("a", "2026-03-10"), "method": "estimado"}]
+        janela = {"dias_lote_planejados": 31, "dias_lote_executados": 31,
+                  "semanas_com_chuva": 5, "semanas_no_mes": 5}
+        self.assertEqual(avaliar_mes(2026, 3, 1, pesagens, janela)["intervalos_uteis_gmd"], 0.0)
+
     def test_janela_de_sessenta_dias_inclui_as_duas_bordas(self):
         resultado = avaliar_mes(
             2026,

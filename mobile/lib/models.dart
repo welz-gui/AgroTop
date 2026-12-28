@@ -602,7 +602,7 @@ class DashboardResumo {
 
   final int totalAnimais;
   final double pesoMedioKg;
-  final double gmdMedioKgDia;
+  final double? gmdMedioKgDia;
   final double arrobasProduzidas;
   final double lotacaoUaHa;
   final int machos;
@@ -614,7 +614,7 @@ class DashboardResumo {
       DashboardResumo(
         totalAnimais: (json['total_animais'] as num).toInt(),
         pesoMedioKg: (json['peso_medio_kg'] as num).toDouble(),
-        gmdMedioKgDia: (json['gmd_medio_kg_dia'] as num).toDouble(),
+        gmdMedioKgDia: (json['gmd_medio_kg_dia'] as num?)?.toDouble(),
         arrobasProduzidas: (json['arrobas_produzidas'] as num).toDouble(),
         lotacaoUaHa: (json['lotacao_ua_ha'] as num).toDouble(),
         machos: (json['machos'] as num).toInt(),

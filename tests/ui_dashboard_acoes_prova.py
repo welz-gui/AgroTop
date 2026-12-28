@@ -66,6 +66,30 @@ class TestEstruturalDashboardAcoes(unittest.TestCase):
 
 
 @unittest.skipIf(AppTest is None, "streamlit.testing indisponível")
+class TestDashboardSemGMD(unittest.TestCase):
+    """Rebanho em que ninguém tem duas pesagens: GMD desconhecido não é zero nem erro."""
+
+    def test_o_painel_abre_e_mostra_traco(self):
+        import streamlit as st
+        st.cache_data.clear()
+        db.configurar_sqlite(os.path.join(tempfile.mkdtemp(), "ui_sem_gmd.db"))
+        db.init_db()
+        with db._conn() as con:
+            con.execute("DELETE FROM weighings WHERE id NOT IN "
+                        "(SELECT MIN(id) FROM weighings GROUP BY animal_uuid)")
+        db.clear_cache()
+        at = AppTest.from_file(os.path.join(RAIZ, "app.py"), default_timeout=180)
+        at.session_state["authenticated"] = True
+        at.session_state["user"] = {"id": 1, "username": "admin", "name": "Admin", "role": "admin"}
+        at.session_state["page"] = "dashboard"
+
+        at.run()
+
+        self.assertEqual(list(at.exception), [], [e.value for e in at.exception])
+        self.assertEqual([m.value for m in at.metric if "GMD" in m.label], ["—"])
+
+
+@unittest.skipIf(AppTest is None, "streamlit.testing indisponível")
 class TestFuncionalDashboardAcoes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

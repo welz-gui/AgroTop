@@ -70,35 +70,44 @@ def estimate_weight_by_measurement(girth_cm: float, length_cm: float) -> float:
     return round((girth_cm ** 2) * length_cm / 10838.0, 1)
 
 
-def calculate_gmd_total(animal: dict) -> Optional[float]:
-    """GMD de vida: (peso atual − peso de entrada) ÷ dias desde a entrada.
-    Tendência geral do animal na fazenda (recebe o dict do animal)."""
+METODOS_ESTIMADOS = ("estimado", "medicao")
+
+
+def pesagens_reais(pesagens: list[dict]) -> list[dict]:
+    """Só as de balança: estimativa (a olho ou por fita) não entra em ganho de peso."""
+    return [w for w in pesagens if w.get("method") not in METODOS_ESTIMADOS]
+
+
+def gmd(peso_inicial: float, peso_final: float, dias: int) -> Optional[float]:
+    """Ganho médio diário. Sem intervalo é None: desconhecido, não zero."""
+    return round((peso_final - peso_inicial) / dias, 3) if dias > 0 else None
+
+
+def calculate_gmd_total(animal: dict, pesagens: list[dict]) -> Optional[float]:
+    """GMD de vida: da entrada até a última pesagem de balança.
+
+    Sem pesagem depois da entrada não há ganho medido. Se não há linha de pesagem na data da
+    entrada (nascimento), vale o peso de entrada; se a da entrada foi estimada, a conta começa
+    na primeira de balança.
+    """
     try:
-        entrada = date.fromisoformat(animal["entry_date"])
-        dias = (date.today() - entrada).days
-        if dias <= 0:
+        entrada = animal["entry_date"]
+        date.fromisoformat(entrada)
+        pontos = [(w["weigh_date"], w.get("id") or 0, w["weight"])
+                  for w in pesagens_reais(pesagens) if w["weigh_date"] >= entrada]
+        if animal.get("entry_weight") and not any(w["weigh_date"] == entrada for w in pesagens):
+            pontos.append((entrada, 0, animal["entry_weight"]))
+        if len(pontos) < 2:
             return None
-        return round((animal["current_weight"] - animal["entry_weight"]) / dias, 3)
+        pontos.sort()
+        (d0, _, p0), (d1, _, p1) = pontos[0], pontos[-1]
+        return gmd(p0, p1, (date.fromisoformat(d1) - date.fromisoformat(d0)).days)
     except (ValueError, KeyError, TypeError):
         return None
 
 
-def calculate_gmd_total_bulk(animals: list[dict]) -> dict[str, Optional[float]]:
-    """
-    GMD de vida em massa. Retorna um dicionário {animal_id: GMD total}.
-    Pre-calcula 'hoje' uma única vez para otimização em listas grandes.
-    """
-    hoje = date.today()
-    result = {}
-    for a in animals:
-        aid = a["id"]
-        try:
-            entrada = date.fromisoformat(a["entry_date"])
-            dias = (hoje - entrada).days
-            if dias <= 0:
-                result[aid] = None
-            else:
-                result[aid] = round((a["current_weight"] - a["entry_weight"]) / dias, 3)
-        except (ValueError, KeyError, TypeError):
-            result[aid] = None
-    return result
+def calculate_gmd_total_bulk(animals: list[dict],
+                             pesagens_por_animal: dict[str, list[dict]]) -> dict[str, Optional[float]]:
+    """GMD de vida em massa. Retorna um dicionário {animal_id: GMD total}."""
+    return {a["id"]: calculate_gmd_total(a, pesagens_por_animal.get(a["id"], []))
+            for a in animals}

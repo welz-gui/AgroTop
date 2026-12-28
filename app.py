@@ -213,6 +213,10 @@ def _status_badge(status):
     parts = m.get(status, "badge-gray "+status).split(" ",1)
     return f'<span class="{parts[0]}">{parts[1]}</span>'
 
+def _gmd_medio_txt(v) -> str:
+    return "—" if v is None else f"{_num_br(v, 3)} kg/dia"
+
+
 def _gmd_badge(gmd):
     if gmd is None: return '<span class="badge-gray">— N/D</span>'
     if gmd > 0:     return f'<span class="badge-green">▲ {_num_br(gmd, 3)} kg/dia</span>'
@@ -863,7 +867,7 @@ def _sidebar():
             <div style="font-size:.78rem;color:{c["texto_terciario"]};text-align:center;line-height:2">
                 🐄 <b style="color:{c["texto"]}">{stats.total}</b> animais ativos &nbsp;
                 ⚖️ <b style="color:{c["texto"]}">{_num_br(stats.avg_weight, 0)} kg</b> médio<br>
-                📈 GMD <b style="color:{c["primaria"]}">{_num_br(stats.avg_gmd, 3)} kg/dia</b> &nbsp;
+                📈 GMD <b style="color:{c["primaria"]}">{_gmd_medio_txt(stats.avg_gmd)}</b> &nbsp;
                 {prod_str}
             </div>""", unsafe_allow_html=True)
         st.markdown("---")
@@ -934,7 +938,7 @@ def _dash_kpis(stats, animals):
     k_main = st.columns(4)
     k_main[0].metric("🐄 Animais",    stats.total)
     k_main[1].metric("⚖️ Peso Médio", f"{_num_br(stats.avg_weight, 1)} kg")
-    k_main[2].metric("📈 GMD Médio",  f"{_num_br(stats.avg_gmd, 3)} kg/dia")
+    k_main[2].metric("📈 GMD Médio",  _gmd_medio_txt(stats.avg_gmd))
     k_main[3].metric(prod_label,      prod_value)
 
     k_sec = st.columns(3)
@@ -1026,7 +1030,7 @@ def _dash_chart_gmd(animals):
     a_ids = [a["id"] for a in animals]
     gmd_batch = db.calculate_gmd_bulk(a_ids)
     gmd_data=[{"ID":a["id"],"GMD":gmd_batch.get(a["id"])} for a in animals]
-    df_g=pd.DataFrame([r for r in gmd_data if r["GMD"] is not None]).sort_values("GMD")
+    df_g=pd.DataFrame([r for r in gmd_data if r["GMD"] is not None],columns=["ID","GMD"]).sort_values("GMD")
     if not df_g.empty:
         fig_g=px.bar(df_g,x="GMD",y="ID",orientation="h",color="GMD",
             color_continuous_scale=ESCALA_RUIM_BOM,
@@ -2636,17 +2640,17 @@ def _render_tab_fin(animal):
 def _render_animal_metrics(animal: dict, gmd: float | None, arrobas: float, gain: float, cat: str, target_weight: float | None):
     m=st.columns(3)
     m[0].metric("Peso Atual", f"{_num_br(animal['current_weight'], 1)} kg")
-    gmd_total = calculate_gmd_total(animal)
-    gmd_txt = f"{_num_br(gmd, 3)} kg/dia" if gmd is not None else "Sem pesagens"
+    gmd_total = calculate_gmd_total(animal, db.get_weighings(animal["id"]))
+    gmd_txt = f"{_num_br(gmd, 3)} kg/dia" if gmd is not None else "Sem 2 pesagens"
     tot_txt = f"{_num_br(gmd_total, 3)} kg/dia" if gmd_total is not None else "Sem histórico"
     m[1].metric("GMD recente", gmd_txt,
                 delta=_num_br(gmd, 3) if gmd is not None else None,
-                help=f"Entre as duas últimas pesagens (atual). GMD total de vida: {tot_txt}")
+                help=f"Entre as duas últimas pesagens de balança. GMD total de vida: {tot_txt}")
     m[2].metric("Meta de peso", f"{_num_br(target_weight, 1)} kg"
                 if target_weight is not None and target_weight > 0
                 else "Sem meta definida")
     st.caption(f"📈 **GMD recente** (entre pesagens): {gmd_txt}  ·  "
-               f"**GMD total** (de vida = peso atual − entrada ÷ dias): {tot_txt}")
+               f"**GMD total** (da entrada à última pesagem de balança): {tot_txt}")
     st.caption(f"📋 Raça: **{animal['breed']}**  ·  **Categoria:** {cat}  ·  "
                f"**Origem:** {animal.get('fornecedor_name') or 'Não informada'}  ·  "
                f"**Ganho:** {_num_br(gain, 1, sinal=True)} kg  ·  "
@@ -4549,7 +4553,7 @@ def _fin_desempenho_origem():
             st.plotly_chart(fig_m,use_container_width=True)
 
         melhor=next((r for r in rank if r["arrobas_produzidas"]>0),None)
-        if melhor:
+        if melhor and rank[0]["gmd_medio"] is not None:
             st.success(f"🥇 Melhor GMD médio: **{rank[0]['fornecedor']}** "
                        f"({_num_br(rank[0]['gmd_medio'], 3)} kg/dia). "
                        f"Compare com o **custo por @** e a **mortalidade** na tabela para "
@@ -5209,7 +5213,7 @@ def _tab_relatorio_inventario(animals):
             "Peso Atual (kg)": a["current_weight"],
             "Ganho (kg)": round(a["current_weight"] - a["entry_weight"], 1),
             "@ Atuais": db.kg_to_arrobas(a["current_weight"]),
-            "GMD (kg/dia)": gmd or 0, "Status": a["status"],
+            "GMD (kg/dia)": gmd, "Status": a["status"],
             "Lote": a.get("lote_id") or "",
             "Fornecedor": a.get("fornecedor_name") or "",
             "NF": a.get("nf_number") or "",

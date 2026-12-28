@@ -1,24 +1,13 @@
 """Indicadores de rentabilidade de ciclos encerrados, agrupados por raça e
 por lote de venda."""
 
-from datetime import date, timedelta
-
 from . import zootecnia
 from .constantes import CARCASS_YIELD, KG_PER_ARROBA
 
 
 def _gmd_do_ciclo(ciclo: dict) -> float | None:
-    dias = int(ciclo["dias"])
-    if dias <= 0:
-        return None
-
-    # A função canônica recebe a data de entrada; o ciclo já traz a duração.
-    entrada = date.today() - timedelta(days=dias)
-    return zootecnia.calculate_gmd_total({
-        "entry_date": entrada.isoformat(),
-        "entry_weight": float(ciclo["peso_entrada"]),
-        "current_weight": float(ciclo["peso_saida"]),
-    })
+    return zootecnia.gmd(float(ciclo["peso_entrada"]), float(ciclo["peso_saida"]),
+                         int(ciclo["dias"]))
 
 
 def ranking_por_raca(ciclos: list[dict]) -> list[dict]:

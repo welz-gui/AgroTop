@@ -2,6 +2,7 @@
 
 import calendar
 from datetime import date, timedelta
+from .zootecnia import METODOS_ESTIMADOS
 
 
 _MINIMOS = {
@@ -55,6 +56,8 @@ def _animais_com_intervalo_util(pesagens: list[dict]) -> set[object]:
     for pesagem in pesagens:
         animal_id = pesagem.get("animal_id")
         data_pesagem = _data(pesagem.get("data"))
+        if pesagem.get("method") in METODOS_ESTIMADOS:
+            continue                        # estimativa não serve para calcular GMD
         if animal_id is not None and data_pesagem is not None:
             datas_por_animal.setdefault(animal_id, set()).add(data_pesagem)
 

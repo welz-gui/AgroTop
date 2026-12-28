@@ -146,184 +146,38 @@ class TestZootecniaGetAgeMonths(unittest.TestCase):
 
 
 class TestZootecniaCalculateGMDTotal(unittest.TestCase):
-    @patch("services.zootecnia.date")
-    def test_calculate_gmd_total_happy_path(self, mock_date):
-        mock_date.today.return_value = date(2024, 1, 10)
-        mock_date.fromisoformat.side_effect = date.fromisoformat
+    ANIMAL = {"id": "1", "entry_date": "2024-01-01", "entry_weight": 200.0}
 
-        animal = {
-            "entry_date": "2024-01-01",
-            "current_weight": 300.0,
-            "entry_weight": 200.0
-        }
-        # 9 days diff. (300 - 200) / 9 = 11.111
-        result = calculate_gmd_total(animal)
-        self.assertAlmostEqual(result, 11.111, places=3)
+    def _p(self, data, peso, metodo="pesado"):
+        return {"weigh_date": data, "weight": peso, "method": metodo}
 
-    @patch("services.zootecnia.date")
-    def test_calculate_gmd_total_zero_days(self, mock_date):
-        mock_date.today.return_value = date(2024, 1, 1)
-        mock_date.fromisoformat.side_effect = date.fromisoformat
+    def test_entrada_ate_a_ultima_pesagem(self):
+        pesagens = [self._p("2024-01-10", 300.0), self._p("2024-01-01", 200.0)]
+        self.assertAlmostEqual(calculate_gmd_total(self.ANIMAL, pesagens), 11.111, places=3)
 
-        animal = {
-            "entry_date": "2024-01-01",
-            "current_weight": 300.0,
-            "entry_weight": 200.0
-        }
-        # 0 days diff
-        result = calculate_gmd_total(animal)
-        self.assertIsNone(result)
+    def test_sem_pesagem_depois_da_entrada(self):
+        self.assertIsNone(calculate_gmd_total(self.ANIMAL, []))
+        self.assertIsNone(calculate_gmd_total(self.ANIMAL, [self._p("2024-01-01", 200.0)]))
 
-    @patch("services.zootecnia.date")
-    def test_calculate_gmd_total_negative_days(self, mock_date):
-        mock_date.today.return_value = date(2023, 12, 31)
-        mock_date.fromisoformat.side_effect = date.fromisoformat
+    def test_pesagem_anterior_a_entrada_nao_conta(self):
+        self.assertIsNone(calculate_gmd_total(self.ANIMAL, [self._p("2023-12-01", 150.0)]))
 
-        animal = {
-            "entry_date": "2024-01-01",
-            "current_weight": 300.0,
-            "entry_weight": 200.0
-        }
-        # negative days diff
-        result = calculate_gmd_total(animal)
-        self.assertIsNone(result)
+    def test_estimativas_nao_contam(self):
+        pesagens = [self._p("2024-01-10", 300.0, "estimado"), self._p("2024-01-11", 300.0, "medicao")]
+        self.assertIsNone(calculate_gmd_total(self.ANIMAL, pesagens))
 
-    def test_calculate_gmd_total_invalid_date(self):
-        animal = {
-            "entry_date": "invalid-date",
-            "current_weight": 300.0,
-            "entry_weight": 200.0
-        }
-        result = calculate_gmd_total(animal)
-        self.assertIsNone(result)
-
-    def test_calculate_gmd_total_missing_keys(self):
-        animal = {
-            "current_weight": 300.0,
-            "entry_weight": 200.0
-        }
-        result = calculate_gmd_total(animal)
-        self.assertIsNone(result)
-
-        animal_2 = {
-            "entry_date": "2024-01-01",
-            "entry_weight": 200.0
-        }
-        result_2 = calculate_gmd_total(animal_2)
-        self.assertIsNone(result_2)
-
-    @patch("services.zootecnia.date")
-    def test_calculate_gmd_total_type_error(self, mock_date):
-        mock_date.today.return_value = date(2024, 1, 10)
-        mock_date.fromisoformat.side_effect = date.fromisoformat
-
-        animal = {
-            "entry_date": "2024-01-01",
-            "current_weight": "300.0",
-            "entry_weight": 200.0
-        }
-        result = calculate_gmd_total(animal)
-        self.assertIsNone(result)
-
-    def test_empty_dict_returns_none(self):
-        # Sem entry_date/current_weight/entry_weight -> KeyError
-        self.assertIsNone(calculate_gmd_total({}))
-
-    def test_none_animal_returns_none(self):
-        # None como animal -> TypeError ao indexar
-        self.assertIsNone(calculate_gmd_total(None))
+    def test_dado_invalido(self):
+        self.assertIsNone(calculate_gmd_total(self.ANIMAL, [self._p("2024-01-10", "300")]))
+        self.assertIsNone(calculate_gmd_total({**self.ANIMAL, "entry_date": "x"}, []))
+        self.assertIsNone(calculate_gmd_total(None, []))
 
 
 class TestZootecniaCalculateGMDTotalBulk(unittest.TestCase):
-    @patch("services.zootecnia.date")
-    def test_calculate_gmd_total_bulk_happy_path(self, mock_date):
-        mock_date.today.return_value = date(2024, 1, 10)
-        mock_date.fromisoformat.side_effect = date.fromisoformat
-
-        animals = [
-            {
-                "id": "1",
-                "entry_date": "2024-01-01",
-                "current_weight": 300.0,
-                "entry_weight": 200.0
-            },
-            {
-                "id": "2",
-                "entry_date": "2024-01-05",
-                "current_weight": 400.0,
-                "entry_weight": 350.0
-            }
-        ]
-
-        # ID 1: 9 days diff. (300 - 200) / 9 = 11.111
-        # ID 2: 5 days diff. (400 - 350) / 5 = 10.000
-        result = calculate_gmd_total_bulk(animals)
-        self.assertEqual(len(result), 2)
-        self.assertAlmostEqual(result["1"], 11.111, places=3)
-        self.assertAlmostEqual(result["2"], 10.000, places=3)
-
-    @patch("services.zootecnia.date")
-    def test_calculate_gmd_total_bulk_zero_and_negative_days(self, mock_date):
-        mock_date.today.return_value = date(2024, 1, 1)
-        mock_date.fromisoformat.side_effect = date.fromisoformat
-
-        animals = [
-            {
-                "id": "1",
-                "entry_date": "2024-01-01",  # 0 days
-                "current_weight": 300.0,
-                "entry_weight": 200.0
-            },
-            {
-                "id": "2",
-                "entry_date": "2024-01-05",  # negative days
-                "current_weight": 400.0,
-                "entry_weight": 350.0
-            }
-        ]
-
-        result = calculate_gmd_total_bulk(animals)
-        self.assertEqual(len(result), 2)
-        self.assertIsNone(result["1"])
-        self.assertIsNone(result["2"])
-
-    @patch("services.zootecnia.date")
-    def test_calculate_gmd_total_bulk_exceptions(self, mock_date):
-        mock_date.today.return_value = date(2024, 1, 10)
-        mock_date.fromisoformat.side_effect = date.fromisoformat
-
-        animals = [
-            {
-                "id": "1",
-                "entry_date": "invalid-date",  # ValueError
-                "current_weight": 300.0,
-                "entry_weight": 200.0
-            },
-            {
-                "id": "2",
-                "current_weight": 300.0,
-                "entry_weight": 200.0  # Missing entry_date (KeyError)
-            },
-            {
-                "id": "3",
-                "entry_date": "2024-01-01",
-                "current_weight": "300.0",  # TypeError (string instead of float)
-                "entry_weight": 200.0
-            },
-            {
-                "id": "4",
-                "entry_date": "2024-01-01",
-                "current_weight": 300.0,
-                "entry_weight": 200.0  # Valid animal to ensure loop continues
-            }
-        ]
-
-        result = calculate_gmd_total_bulk(animals)
-        self.assertEqual(len(result), 4)
-        self.assertIsNone(result["1"])
-        self.assertIsNone(result["2"])
-        self.assertIsNone(result["3"])
-        self.assertAlmostEqual(result["4"], 11.111, places=3)
+    def test_um_resultado_por_animal(self):
+        animais = [{"id": "1", "entry_date": "2024-01-01", "entry_weight": 200.0},
+                   {"id": "2", "entry_date": "2024-01-05", "entry_weight": 350.0}]
+        pesagens = {"1": [{"weigh_date": "2024-01-10", "weight": 290.0}]}
+        self.assertEqual(calculate_gmd_total_bulk(animais, pesagens), {"1": 10.0, "2": None})
 
 
 class TestZootecniaEstimateWeight(unittest.TestCase):

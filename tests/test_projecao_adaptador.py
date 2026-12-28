@@ -127,6 +127,15 @@ class TestProjecaoAdaptador(unittest.TestCase):
         self.assertEqual(res[0]["chuva_mm"], 70.0)
         self.assertEqual(res[0]["gmd_medio"], 1.0)
 
+    def test_pesagem_estimada_nao_entra_no_gmd_do_mes(self):
+        chuva = [{"read_date": "2026-03-05", "rain_mm": 40.0}]
+        pesagens = [
+            {"animal_uuid": "a1", "weigh_date": "2026-03-01", "weight": 200.0, "method": "pesado"},
+            {"animal_uuid": "a1", "weigh_date": "2026-03-21", "weight": 220.0, "method": "pesado"},
+            {"animal_uuid": "a1", "weigh_date": "2026-03-28", "weight": 300.0, "method": "estimado"},
+        ]
+        self.assertEqual(series_mensais(chuva, pesagens)[0]["gmd_medio"], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

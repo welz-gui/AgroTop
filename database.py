@@ -2574,6 +2574,12 @@ def add_fornecedor(name, city, state, contact="", notes="") -> None:
         )
 
 
+def _maior_gmd_primeiro(linha: dict):
+    """Ordem dos comparativos: maior GMD primeiro, sem GMD por último."""
+    g = linha["gmd_medio"]
+    return (g is None, -(g or 0))
+
+
 def get_fornecedor_ranking() -> list[dict]:
     """Ranking ampliado por fornecedor de origem, sobre **todo o histórico**
     (animais ativos, vendidos e mortos):
@@ -2622,13 +2628,13 @@ def get_fornecedor_ranking() -> list[dict]:
         out.append({
             "fornecedor": fname, "n": n,
             "ativos": d["ativos"], "vendidos": d["vendidos"], "mortos": d["mortos"],
-            "gmd_medio": round(sum(gmds)/len(gmds), 3) if gmds else 0.0,
+            "gmd_medio": round(sum(gmds)/len(gmds), 3) if gmds else None,
             "taxa_mortalidade": round(d["mortos"]/n*100, 1) if n else 0.0,
             "custo_total": round(d["custo_total"], 2),
             "arrobas_produzidas": round(d["arrobas"], 2),
             "custo_por_arroba": round(d["custo_total"]/d["arrobas"], 2) if d["arrobas"] > 0 else 0.0,
         })
-    return sorted(out, key=lambda x: -x["gmd_medio"])
+    return sorted(out, key=_maior_gmd_primeiro)
 
 # ─── Alertas ─────────────────────────────────────────────────────────────────
 
@@ -2696,7 +2702,7 @@ def check_low_stock() -> list[dict]:
 class AnimalStats:
     total: int = 0
     avg_weight: float = 0.0
-    avg_gmd: float = 0.0
+    avg_gmd: Optional[float] = None   # None: nenhum animal tem GMD calculável
     total_kg: float = 0.0
     males: int = 0
     females: int = 0
@@ -2727,7 +2733,7 @@ def get_rebanho_stats() -> AnimalStats:
     return AnimalStats(
         total=len(animals),
         avg_weight=round(sum(weights) / len(weights), 1),
-        avg_gmd=round(sum(gmds) / len(gmds), 3) if gmds else 0,
+        avg_gmd=round(sum(gmds) / len(gmds), 3) if gmds else None,
         total_kg=round(sum(weights), 0),
         males=sum(1 for a in animals if a["sex"] == "M"),
         females=sum(1 for a in animals if a["sex"] == "F"),
@@ -2830,7 +2836,7 @@ def projecao_abate_bulk(animals: list[dict]) -> dict:
 
     animal_ids = [a["id"] for a in animals]
     gmds = calculate_gmd_bulk(animal_ids)
-    gmd_totals = calculate_gmd_total_bulk(animals)
+    gmd_totals = calculate_gmd_total_bulk(animals, get_weighings_batch(set(animal_ids)))
     hoje_iso = date.today().isoformat()
 
     result = {}
@@ -2871,7 +2877,7 @@ def get_performance_by_lote() -> list[dict]:
         if not lid:
             continue
         gmds = [g for g in (all_gmds.get(a["id"]) for a in ans) if g is not None]
-        gmd_med = sum(gmds) / len(gmds) if gmds else 0.0
+        gmd_med = sum(gmds) / len(gmds) if gmds else None
         n = len(ans)
         custo_nut = nut.get(lid, 0.0)
         custo_por_animal = custo_nut / n if n else 0.0
@@ -2879,13 +2885,14 @@ def get_performance_by_lote() -> list[dict]:
             "lote_id":  lid,
             "lote_name": (lotes.get(lid) or {}).get("name", lid),
             "n":        n,
-            "gmd_medio": round(gmd_med, 3),
+            "gmd_medio": None if gmd_med is None else round(gmd_med, 3),
             "custo_nutricao": round(custo_nut, 2),
             "custo_nut_por_animal": round(custo_por_animal, 2),
             # R$ de nutrição por animal para cada kg/dia de GMD (eficiência)
-            "custo_por_gmd": round(custo_por_animal / gmd_med, 2) if gmd_med > 0 else 0.0,
+            "custo_por_gmd": (round(custo_por_animal / gmd_med, 2)
+                              if gmd_med and gmd_med > 0 else 0.0),
         })
-    return sorted(result, key=lambda x: -x["gmd_medio"])
+    return sorted(result, key=_maior_gmd_primeiro)
 
 # ─── Simulador de terminação (pasto × semi × confinamento) ───────────────────
 

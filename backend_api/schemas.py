@@ -518,7 +518,7 @@ class RacaContagemOutput(BaseModel):
 class DashboardResumoOutput(BaseModel):
     total_animais: int
     peso_medio_kg: float
-    gmd_medio_kg_dia: float
+    gmd_medio_kg_dia: Optional[float] = None
     arrobas_produzidas: float
     lotacao_ua_ha: float
     machos: int
