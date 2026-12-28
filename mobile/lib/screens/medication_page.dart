@@ -256,6 +256,7 @@ class _MedicationPageState extends State<MedicationPage> {
       String? carenciaAte;
       final enviado = await _offlineQueue.enviarGuardando(
         chave,
+        naTela: () => mounted,
         guardar: () => _offlineQueue.enqueueMedication(
           animalId: widget.animalId,
           medicamento: medVal,

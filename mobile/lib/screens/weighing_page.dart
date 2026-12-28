@@ -103,6 +103,7 @@ class _WeighingPageState extends State<WeighingPage> {
     try {
       final enviado = await _offlineQueue.enviarGuardando(
         chave,
+        naTela: () => mounted,
         guardar: () => _offlineQueue.enqueueWeighing(
           animalId: widget.animalId,
           peso: pesoVal,

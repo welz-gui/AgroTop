@@ -60,23 +60,7 @@ void main() {
   setUp(() async {
     db = await databaseFactory.openDatabase(
       inMemoryDatabasePath,
-      options: OpenDatabaseOptions(
-        version: 1,
-        onCreate: (db, v) async {
-          await db.execute('''
-            CREATE TABLE fila_pendente (
-              id INTEGER PRIMARY KEY AUTOINCREMENT,
-              client_uuid TEXT NOT NULL UNIQUE,
-              endpoint TEXT NOT NULL,
-              metodo TEXT NOT NULL,
-              payload_json TEXT NOT NULL,
-              criado_em TEXT NOT NULL,
-              tentativas INTEGER NOT NULL DEFAULT 0,
-              ultimo_erro TEXT
-            )
-          ''');
-        },
-      ),
+      options: SqfliteQueueStorage.opcoes,
     );
     fila = OfflineQueue(databaseOpener: () async => db);
     tokens = _Tokens();

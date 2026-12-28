@@ -185,6 +185,7 @@ class _BruceloseVaccinationPageState extends State<BruceloseVaccinationPage> {
     try {
       final enviado = await _offlineQueue.enviarGuardando(
         chave,
+        naTela: () => mounted,
         guardar: () => _offlineQueue.enqueueBruceloseVaccination(
           animalIds: widget.animalIds,
           data: data,
