@@ -91,46 +91,47 @@ class _WeighingPageState extends State<WeighingPage> {
     // A mesma chave vai na tentativa pela rede e, se ela falhar, na fila: se a tentativa tinha
     // chegado e só a resposta se perdeu, o reenvio não grava a pesagem em dobro.
     final chave = _uuid.v4();
-    Future<void> guardarNaFila() async {
-      await _offlineQueue.enqueueWeighing(
-        animalId: widget.animalId,
-        peso: pesoVal,
-        data: dataVal,
-        method: methodVal,
-        clientUuid: chave,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(kOfflineEnfileirado)),
-        );
-        Navigator.of(context).pop(true);
-      }
+    late WeighingResult result;
+    void mostrarGuardado() {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(kOfflineEnfileirado)));
+      Navigator.of(context).pop(true);
     }
 
     try {
-      final result = await widget.api.registerWeighing(
-        widget.animalId,
-        peso: pesoVal,
-        data: dataVal,
-        method: methodVal,
-        idempotencyKey: chave,
+      final enviado = await _offlineQueue.enviarGuardando(
+        chave,
+        guardar: () => _offlineQueue.enqueueWeighing(
+          animalId: widget.animalId,
+          peso: pesoVal,
+          data: dataVal,
+          method: methodVal,
+          clientUuid: chave,
+        ),
+        enviar: () async => result = await widget.api.registerWeighing(
+          widget.animalId,
+          peso: pesoVal,
+          data: dataVal,
+          method: methodVal,
+          idempotencyKey: chave,
+        ),
       );
+      if (!enviado) return mostrarGuardado();
       if (mounted) Navigator.of(context).pop<WeighingResult>(result);
     } on ApiException catch (error) {
-      // Servidor com problema (5xx, 429, 408): o registro não se perde, vai para a fila.
-      if (error.servidorTropecou) {
-        await guardarNaFila();
-        return;
-      }
       if (!mounted) return;
       if (error.statusCode == 401) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
         Navigator.of(context).popUntil((route) => route.isFirst);
         widget.onUnauthorized();
       } else {
         setState(() => _error = error.message);
       }
     } catch (_) {
-      await guardarNaFila();
+      // Sem rede E sem banco local: o que foi digitado continua na tela.
+      if (mounted) setState(() => _error = kNaoGuardado);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
