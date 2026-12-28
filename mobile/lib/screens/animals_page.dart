@@ -196,6 +196,7 @@ class _AnimalsPageState extends State<AnimalsPage> with WidgetsBindingObserver {
   }
 
   Future<void> _loadAlertCount() async {
+    if (widget.api.ehOperador) return;
     try {
       final alerts = await widget.api.getOperationalAlerts();
       if (mounted) setState(() => _alertCount = alerts.total);
@@ -537,7 +538,9 @@ class _AnimalsPageState extends State<AnimalsPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildDrawer() => Drawer(
+  Widget _buildDrawer() {
+    final operador = widget.api.ehOperador;
+    return Drawer(
     child: SafeArea(
       child: ListView(
         padding: EdgeInsets.zero,
@@ -551,19 +554,19 @@ class _AnimalsPageState extends State<AnimalsPage> with WidgetsBindingObserver {
               ),
             ),
           ),
-          ListTile(
+          if (!operador) ListTile(
             key: const ValueKey('open-dashboard-resumo'),
             leading: const Icon(Icons.dashboard_outlined),
             title: const Text('Resumo'),
             onTap: () => _closeDrawerAnd(_openDashboardResumo),
           ),
-          ListTile(
+          if (!operador) ListTile(
             key: const ValueKey('open-perimeter-gps'),
             leading: const Icon(Icons.location_on_outlined),
             title: const Text('Demarcar perímetro'),
             onTap: () => _closeDrawerAnd(_openPerimeterGps),
           ),
-          ListTile(
+          if (!operador) ListTile(
             key: const ValueKey('open-create-lote'),
             leading: const Icon(Icons.add_location_alt_outlined),
             title: const Text('Novo lote'),
@@ -587,13 +590,13 @@ class _AnimalsPageState extends State<AnimalsPage> with WidgetsBindingObserver {
             title: const Text('Brucelose (SDA)'),
             onTap: () => _closeDrawerAnd(_openBrucelose),
           ),
-          ListTile(
+          if (!operador) ListTile(
             key: const ValueKey('open-reports'),
             leading: const Icon(Icons.description_outlined),
             title: const Text('Relatórios'),
             onTap: () => _closeDrawerAnd(_openReports),
           ),
-          ListTile(
+          if (!operador) ListTile(
             key: const ValueKey('open-alerts'),
             leading: const Icon(Icons.notifications_outlined),
             title: const Text('Alertas operacionais'),
@@ -650,7 +653,8 @@ class _AnimalsPageState extends State<AnimalsPage> with WidgetsBindingObserver {
         ],
       ),
     ),
-  );
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -1267,7 +1271,7 @@ class _AnimalDetailPageState extends State<AnimalDetailPage> {
                             '${app.produtoAplicado.isEmpty ? '' : '\n${app.produtoAplicado}'}',
                           ),
                           // Sem id (servidor antigo) não há como corrigir.
-                          trailing: app.id == null
+                          trailing: app.id == null || widget.api.ehOperador
                               ? null
                               : IconButton(
                                   key: ValueKey('correct-medication-${app.id}'),

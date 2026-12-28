@@ -68,7 +68,7 @@ class BackendApiTestCase(unittest.TestCase):
             from services.seguranca import _hash
             con.execute(
                 "INSERT INTO users (username, password_hash, name, role) VALUES (?, ?, ?, ?)",
-                ("testuser", _hash("SenhaForte123!"), "Test User", "operator"),
+                ("testuser", _hash("SenhaForte123!"), "Test User", "admin"),
             )
 
         # Reset rate limiter memory before each test
@@ -129,7 +129,7 @@ class TestAuthAndTokens(BackendApiTestCase):
         )
         self.assertEqual(claims["username"], "testuser")
         self.assertEqual(claims["name"], "Test User")
-        self.assertEqual(claims["role"], "operator")
+        self.assertEqual(claims["role"], "admin")
         self.assertEqual(claims["type"], "access")
 
         # Valida que o refresh_token foi persistido na tabela api_refresh_tokens
@@ -203,7 +203,7 @@ class TestProtectedDataEndpoints(BackendApiTestCase):
             "sub": "1",
             "username": "testuser",
             "name": "Test User",
-            "role": "operator",
+            "role": "admin",
             "iat": datetime.now(timezone.utc) - timedelta(minutes=30),
             "exp": datetime.now(timezone.utc) - timedelta(minutes=15),
             "iss": TOKEN_ISSUER,

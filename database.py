@@ -79,7 +79,7 @@ from services.terminacao import (  # noqa: F401
     TERMINACAO_DEFAULTS,
 )
 from services.seguranca import (  # noqa: F401
-    _hash, _is_legacy_hash, _verify_password,
+    _hash, _is_legacy_hash, _verify_password, marca_da_senha,
 )
 from services.estados_animal import (  # noqa: F401
     transicao_permitida, estados_finais,
@@ -1569,9 +1569,29 @@ def verify_login(username: str, password: str) -> Optional[dict]:
         ).fetchone()
     if not row or not _verify_password(password, row["password_hash"]):
         return None
+    return _sem_hash(row)
+
+
+def _sem_hash(row) -> dict:
+    """O usuário sem o hash da senha (nunca sai daqui), com a marca que diz se ela mudou."""
     user = dict(row)
-    user.pop("password_hash", None)   # nunca expõe o hash
+    user["marca_senha"] = marca_da_senha(user.pop("password_hash", None))
     return user
+
+
+@_cache
+def _usuario_atual(user_id: int) -> Optional[dict]:
+    return get_user(user_id)
+
+
+def usuario_da_sessao(user: dict) -> Optional[dict]:
+    """O usuário da aba aberta, com o papel de agora; None se foi excluído ou trocou a senha.
+
+    Cacheado: quem altera o usuário limpa o cache na hora; outra instância leva até 2 minutos."""
+    if "marca_senha" not in user:   # montado à mão (provas de tela); todo login traz a marca
+        return user
+    atual = _usuario_atual(user["id"])
+    return atual if atual and atual["marca_senha"] == user["marca_senha"] else None
 
 # ─── Sessões persistentes (login lembrado) ───────────────────────────────────
 
@@ -1612,10 +1632,10 @@ def get_session_user(token: str) -> Optional[dict]:
         except (ValueError, TypeError):
             return None
         u = con.execute(
-            "SELECT id, username, name, role, organizacao_id, property_id "
+            "SELECT id, username, name, role, organizacao_id, property_id, password_hash "
             "FROM users WHERE id=?", (row["user_id"],)
         ).fetchone()
-    return dict(u) if u else None
+    return _sem_hash(u) if u else None
 
 
 def delete_session(token: str) -> None:
@@ -1641,10 +1661,10 @@ def get_all_users() -> list[dict]:
 def get_user(user_id: int) -> Optional[dict]:
     with _conn() as con:
         row = con.execute(
-            "SELECT id, username, name, role, organizacao_id, property_id "
+            "SELECT id, username, name, role, organizacao_id, property_id, password_hash "
             "FROM users WHERE id=?", (user_id,)
         ).fetchone()
-    return dict(row) if row else None
+    return _sem_hash(row) if row else None
 
 
 def username_exists(username: str, exclude_id: Optional[int] = None) -> bool:
@@ -1691,16 +1711,24 @@ def definir_vinculo_usuario(user_id: int, organizacao_id: Optional[str],
                     (organizacao_id, property_id, user_id))
 
 
+def _encerrar_acessos(con, user_id: int) -> None:
+    """Derruba os logins guardados do usuário, na web e no app."""
+    con.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+    con.execute("DELETE FROM api_refresh_tokens WHERE user_id=?", (user_id,))
+
+
 @_writes
 def update_user(user_id: int, name: str, role: str,
                 new_password: Optional[str] = None) -> None:
-    """Atualiza nome e papel; se new_password for informado, redefine a senha."""
+    """Atualiza nome e papel; se new_password for informado, redefine a senha e encerra os logins
+    abertos. No app, o acesso em uso ainda vale até 15 minutos (validade do JWT)."""
     with _conn() as con:
         if new_password:
             con.execute(
                 "UPDATE users SET name=?, role=?, password_hash=? WHERE id=?",
                 (name, role, _hash(new_password), user_id),
             )
+            _encerrar_acessos(con, user_id)
         else:
             con.execute(
                 "UPDATE users SET name=?, role=? WHERE id=?",
@@ -1717,6 +1745,7 @@ def update_username(user_id: int, new_username: str) -> None:
 @_writes
 def delete_user(user_id: int) -> None:
     with _conn() as con:
+        _encerrar_acessos(con, user_id)
         con.execute("DELETE FROM users WHERE id=?", (user_id,))
 
 

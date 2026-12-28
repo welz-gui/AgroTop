@@ -31,6 +31,7 @@ from services.identificadores import REGRAS_PADRAO, validar as validar_formato_i
 from services.validacao_regulatoria import validar_animal
 from services.recomendacoes import avaliar as avaliar_recomendacoes
 from services import assistente_ia
+from services.seguranca import LOGIN_WEB, ip_do_cliente
 import json
 from services.regras_regulatorias import simular as simular_regra_pura
 from services.geometria import (
@@ -755,7 +756,9 @@ def page_login():
             pwd  = st.text_input("🔑 Senha", type="password", placeholder="••••••••")
             lembrar = st.checkbox("Manter conectado neste dispositivo", value=True)
             if st.form_submit_button("🔓  Entrar no Sistema", use_container_width=True, type="primary"):
-                u = db.verify_login(user.strip(), pwd)
+                ip = ip_do_cliente(st.context.headers.get("X-Forwarded-For"), "local")
+                bloqueado = LOGIN_WEB.bloqueado(ip)
+                u = None if bloqueado else db.verify_login(user.strip(), pwd)
                 if u:
                     st.session_state.authenticated = True
                     st.session_state.user = u
@@ -774,7 +777,10 @@ def page_login():
                             except Exception:
                                 pass
                     st.rerun()
+                elif bloqueado:
+                    st.error("Muitas tentativas. Aguarde alguns minutos.")
                 else:
+                    LOGIN_WEB.falhou(ip)
                     st.error("Usuário ou senha inválidos.")
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -8527,7 +8533,12 @@ def main():
     if not st.session_state.authenticated:
         page_login(); return
 
-    user = st.session_state.user
+    user = db.usuario_da_sessao(st.session_state.user)
+    if user is None:   # excluído ou com a senha trocada desde que esta aba entrou
+        st.session_state.authenticated, st.session_state.user = False, None
+        st.warning("Seu acesso mudou. Entre de novo.")
+        page_login(); return
+    st.session_state.user = user
     # Controle de acesso: operador só acessa páginas permitidas
     if user["role"] != "admin" and st.session_state.page not in OPERATOR_PAGES:
         st.session_state.page = "campo"

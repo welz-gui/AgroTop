@@ -92,7 +92,7 @@ class _AnimalRevisionCardsState extends State<AnimalRevisionCards> {
                             leading: const Icon(Icons.monitor_weight_outlined),
                             title: Text('${p.peso} kg · ${p.data}'),
                             subtitle: Text(_metodos[p.method] ?? p.method),
-                            trailing: p.revisavel
+                            trailing: p.revisavel && !widget.api.ehOperador
                                 ? IconButton(
                                     key: ValueKey('correct-weighing-${p.id}'),
                                     tooltip: 'Corrigir ou cancelar',
@@ -139,7 +139,7 @@ class _AnimalRevisionCardsState extends State<AnimalRevisionCards> {
                             subtitle: Text(
                               '${m.data}${m.motivo == null ? '' : ' · ${m.motivo}'}',
                             ),
-                            trailing: m.revisavel
+                            trailing: m.revisavel && !widget.api.ehOperador
                                 ? IconButton(
                                     key: ValueKey('correct-movement-${m.id}'),
                                     tooltip: 'Corrigir ou cancelar',

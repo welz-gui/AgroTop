@@ -85,6 +85,20 @@ class ApiClient {
   Future<String?>? _idDoAparelho;
   StoredTokens? _tokens;
 
+  /// O papel vem no próprio token de acesso, renovado pelo servidor. Aqui só decide o que a tela
+  /// oferece: quem barra é a API (403). Token ilegível conta como não operador, e a API responde.
+  bool get ehOperador {
+    try {
+      final payload = _tokens!.accessToken.split('.')[1];
+      final claims = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(payload))),
+      );
+      return (claims as Map)['role'] == 'operator';
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> restoreSession() async {
     _tokens = await tokenStore.read();
     return _tokens != null;
