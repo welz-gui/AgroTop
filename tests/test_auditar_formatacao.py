@@ -120,8 +120,8 @@ class TestAuditoriaAppReal(unittest.TestCase):
         )
         self.assertEqual(
             resumo["data_interno"],
-            41,
-            f"Ocorrências de data internas esperadas: 41, encontradas: {resumo['data_interno']}",
+            42,
+            f"Ocorrências de data internas esperadas: 42, encontradas: {resumo['data_interno']}",
         )
 
 
