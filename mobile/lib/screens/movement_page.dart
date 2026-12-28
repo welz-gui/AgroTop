@@ -170,6 +170,7 @@ class _MovementPageState extends State<MovementPage> {
     try {
       final enviado = await _offlineQueue.enviarGuardando(
         chave,
+        naTela: () => mounted,
         guardar: () => _offlineQueue.enqueueMovement(
           animalIds: widget.animalIds,
           toLoteId: toLote,

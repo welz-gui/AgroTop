@@ -2,10 +2,16 @@
 
 import '../offline_queue.dart';
 
+/// O que a pessoa escolheu fazer com um recusado; o diálogo fecha e devolve isto.
+typedef AcaoRecusado = ({QueueItem item, bool tentar});
+
 class SyncReportDialog extends StatelessWidget {
-  const SyncReportDialog({super.key, required this.report});
+  const SyncReportDialog({super.key, required this.report, this.recusados = const []});
 
   final SyncReport report;
+
+  /// Todos os recusados guardados no aparelho, não só os desta rodada.
+  final List<QueueItem> recusados;
 
   @override
   Widget build(BuildContext context) {
@@ -49,11 +55,34 @@ class SyncReportDialog extends StatelessWidget {
               const Divider(height: 24),
               _buildSection(
                 context,
-                title: 'Rejeitados pelo servidor (${report.rejeitados.length})',
+                title: 'Rejeitados pelo servidor (${recusados.length})',
                 icon: Icons.error_outline,
                 iconColor: theme.colorScheme.error,
-                items: report.rejeitados
-                    .map((r) => Text('• ${r.description}: ${r.reason}'))
+                items: recusados
+                    .map(
+                      (item) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('• ${item.description}: ${item.motivoRecusa}'),
+                          Wrap(
+                            children: [
+                              TextButton(
+                                key: ValueKey('tentar-recusado-${item.id}'),
+                                onPressed: () => Navigator.of(context)
+                                    .pop<AcaoRecusado>((item: item, tentar: true)),
+                                child: const Text('Tentar de novo'),
+                              ),
+                              TextButton(
+                                key: ValueKey('descartar-recusado-${item.id}'),
+                                onPressed: () => Navigator.of(context)
+                                    .pop<AcaoRecusado>((item: item, tentar: false)),
+                                child: const Text('Descartar'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    )
                     .toList(growable: false),
                 emptyMessage: 'Nenhum item rejeitado.',
               ),

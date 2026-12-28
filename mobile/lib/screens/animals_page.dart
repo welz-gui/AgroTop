@@ -76,6 +76,7 @@ class _AnimalsPageState extends State<AnimalsPage> with WidgetsBindingObserver {
   int? _pendingFeedings;
   int? _alertCount;
   int _pendingQueueCount = 0;
+  int _recusadosCount = 0;
   String? _cachedTime;
   bool _offlineSearch = false;
   String? _emptyMessage;
@@ -109,8 +110,12 @@ class _AnimalsPageState extends State<AnimalsPage> with WidgetsBindingObserver {
   Future<void> _loadPendingQueueCount() async {
     try {
       final count = await _offlineQueue.countPending();
+      final recusados = (await _offlineQueue.getRecusados()).length;
       if (mounted) {
-        setState(() => _pendingQueueCount = count);
+        setState(() {
+          _pendingQueueCount = count;
+          _recusadosCount = recusados;
+        });
       }
     } catch (_) {}
   }
@@ -123,15 +128,56 @@ class _AnimalsPageState extends State<AnimalsPage> with WidgetsBindingObserver {
         await _load(reset: true);
         _loadPendingFeedings();
       }
-      if (manual && mounted) {
-        showDialog<void>(
-          context: context,
-          builder: (_) => SyncReportDialog(report: report),
+      if (!mounted) return;
+      if (manual) {
+        await _mostrarFila(report);
+      } else if (report.rejeitados.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${report.rejeitados.length} registro(s) recusado(s) pelo servidor.'),
+            action: SnackBarAction(label: 'Revisar', onPressed: () => _syncQueue(manual: true)),
+          ),
         );
       }
     } catch (_) {
       await _loadPendingQueueCount();
     }
+  }
+
+  Future<void> _mostrarFila(SyncReport report) async {
+    final recusados = await _offlineQueue.getRecusados();
+    if (!mounted) return;
+    final acao = await showDialog<AcaoRecusado>(
+      context: context,
+      builder: (_) => SyncReportDialog(report: report, recusados: recusados),
+    );
+    if (acao == null || !mounted) return;
+    if (acao.tentar) {
+      await _offlineQueue.reabrir(acao.item.id!);
+    } else {
+      final confirmado = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Descartar este registro?'),
+          content: Text(
+            '${acao.item.description}\n\nEle não foi gravado no servidor e não dá para recuperar.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Voltar'),
+            ),
+            TextButton(
+              key: const ValueKey('confirmar-descarte'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Descartar'),
+            ),
+          ],
+        ),
+      );
+      if (confirmado == true) await _offlineQueue.deleteItem(acao.item.id!);
+    }
+    await _syncQueue(manual: true);
   }
 
   Future<void> _loadPendingFeedings() async {
@@ -581,15 +627,17 @@ class _AnimalsPageState extends State<AnimalsPage> with WidgetsBindingObserver {
             key: const ValueKey('sync-queue-button'),
             title: const Text('Fila offline'),
             leading: Icon(
-              _pendingQueueCount > 0
+              _recusadosCount > 0
+                  ? Icons.error_outline
+                  : _pendingQueueCount > 0
                   ? Icons.cloud_upload_outlined
                   : Icons.cloud_outlined,
             ),
             trailing: _drawerBadge(
-              _pendingQueueCount,
+              _pendingQueueCount + _recusadosCount,
               key: const ValueKey('pending-queue-badge'),
               semanticsSuffix: 'pendências na fila offline',
-              useErrorColor: false,
+              useErrorColor: _recusadosCount > 0,
             ),
             onTap: () => _closeDrawerAnd(() => _syncQueue(manual: true)),
           ),

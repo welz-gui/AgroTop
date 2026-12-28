@@ -17,6 +17,7 @@ class QueueItem {
     required this.criadoEm,
     this.tentativas = 0,
     this.ultimoErro,
+    this.motivoRecusa,
   });
 
   final int? id;
@@ -28,6 +29,9 @@ class QueueItem {
   final int tentativas;
   final String? ultimoErro;
 
+  /// Preenchido = o servidor recusou: não é reenviado sozinho, espera a pessoa revisar.
+  final String? motivoRecusa;
+
   Map<String, dynamic> toMap() => {
     if (id != null) 'id': id,
     'client_uuid': clientUuid,
@@ -37,6 +41,8 @@ class QueueItem {
     'criado_em': criadoEm.toIso8601String(),
     'tentativas': tentativas,
     'ultimo_erro': ultimoErro,
+    // Só quando há recusa: assim um item novo grava também num banco sem a coluna.
+    if (motivoRecusa != null) 'motivo_recusa': motivoRecusa,
   };
 
   factory QueueItem.fromMap(Map<String, dynamic> map) => QueueItem(
@@ -48,7 +54,11 @@ class QueueItem {
     criadoEm: DateTime.parse(map['criado_em'] as String),
     tentativas: (map['tentativas'] as num?)?.toInt() ?? 0,
     ultimoErro: map['ultimo_erro'] as String?,
+    motivoRecusa: map['motivo_recusa'] as String?,
   );
+
+  QueueItem _comRecusa(String? motivo) =>
+      QueueItem.fromMap({...toMap(), 'motivo_recusa': motivo});
 
   Map<String, dynamic> get payload {
     try {
@@ -85,10 +95,10 @@ class QueueItem {
 
 abstract class OfflineQueueStorage {
   Future<void> insert(QueueItem item);
-  Future<int> count();
   Future<List<QueueItem>> getAll();
   Future<void> delete(int id);
   Future<void> updateAttempt(int id, String error);
+  Future<void> marcarRecusa(int id, String? motivo);
   Future<void> clear();
 }
 
@@ -99,27 +109,30 @@ class SqfliteQueueStorage implements OfflineQueueStorage {
   final Future<Database> Function() _databaseOpener;
   Database? _database;
 
+  /// Versão 2: coluna `motivo_recusa`.
+  static final opcoes = OpenDatabaseOptions(
+    version: 2,
+    onCreate: (db, version) => db.execute('''
+      CREATE TABLE fila_pendente (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_uuid TEXT NOT NULL UNIQUE,
+        endpoint TEXT NOT NULL,
+        metodo TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        criado_em TEXT NOT NULL,
+        tentativas INTEGER NOT NULL DEFAULT 0,
+        ultimo_erro TEXT,
+        motivo_recusa TEXT
+      )
+    '''),
+    onUpgrade: (db, antiga, nova) =>
+        db.execute('ALTER TABLE fila_pendente ADD COLUMN motivo_recusa TEXT'),
+  );
+
   static Future<Database> _defaultOpenDb() async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, 'agrotop_offline.db');
-    return openDatabase(
-      path,
-      version: 1,
-      onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE fila_pendente (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            client_uuid TEXT NOT NULL UNIQUE,
-            endpoint TEXT NOT NULL,
-            metodo TEXT NOT NULL,
-            payload_json TEXT NOT NULL,
-            criado_em TEXT NOT NULL,
-            tentativas INTEGER NOT NULL DEFAULT 0,
-            ultimo_erro TEXT
-          )
-        ''');
-      },
-    );
+    return databaseFactory.openDatabase(path, options: opcoes);
   }
 
   Future<Database> get _db async => _database ??= await _databaseOpener();
@@ -128,13 +141,6 @@ class SqfliteQueueStorage implements OfflineQueueStorage {
   Future<void> insert(QueueItem item) async {
     final db = await _db;
     await db.insert('fila_pendente', item.toMap());
-  }
-
-  @override
-  Future<int> count() async {
-    final db = await _db;
-    final res = await db.rawQuery('SELECT COUNT(*) as total FROM fila_pendente');
-    return Sqflite.firstIntValue(res) ?? 0;
   }
 
   @override
@@ -157,6 +163,12 @@ class SqfliteQueueStorage implements OfflineQueueStorage {
       'UPDATE fila_pendente SET tentativas = tentativas + 1, ultimo_erro = ? WHERE id = ?',
       [error, id],
     );
+  }
+
+  @override
+  Future<void> marcarRecusa(int id, String? motivo) async {
+    final db = await _db;
+    await db.update('fila_pendente', {'motivo_recusa': motivo}, where: 'id = ?', whereArgs: [id]);
   }
 
   @override
@@ -183,12 +195,10 @@ class MemoryQueueStorage implements OfflineQueueStorage {
             criadoEm: item.criadoEm,
             tentativas: item.tentativas,
             ultimoErro: item.ultimoErro,
+            motivoRecusa: item.motivoRecusa,
           );
     _items.add(withId);
   }
-
-  @override
-  Future<int> count() async => _items.length;
 
   @override
   Future<List<QueueItem>> getAll() async => List.unmodifiable(_items);
@@ -212,8 +222,16 @@ class MemoryQueueStorage implements OfflineQueueStorage {
         criadoEm: old.criadoEm,
         tentativas: old.tentativas + 1,
         ultimoErro: error,
+        motivoRecusa: old.motivoRecusa,
       );
     }
+  }
+
+  @override
+  Future<void> marcarRecusa(int id, String? motivo) async {
+    final index = _items.indexWhere((item) => item.id == id);
+    if (index < 0) return;
+    _items[index] = _items[index]._comRecusa(motivo);
   }
 
   @override
@@ -436,9 +454,17 @@ class OfflineQueue {
     return chave;
   }
 
-  Future<int> countPending() => _storage.count();
+  Future<int> countPending() async => (await getPendingItems()).length;
 
-  Future<List<QueueItem>> getPendingItems() => _storage.getAll();
+  /// O que ainda vai ser enviado. Os recusados ficam de fora: ver [getRecusados].
+  Future<List<QueueItem>> getPendingItems() async =>
+      (await _storage.getAll()).where((i) => i.motivoRecusa == null).toList(growable: false);
+
+  Future<List<QueueItem>> getRecusados() async =>
+      (await _storage.getAll()).where((i) => i.motivoRecusa != null).toList(growable: false);
+
+  /// Devolve um recusado à fila, com a mesma chave: o que foi recusado não chegou a ser gravado.
+  Future<void> reabrir(int id) => _storage.marcarRecusa(id, null);
 
   Future<void> deleteItem(int id) => _storage.delete(id);
 
@@ -458,6 +484,7 @@ class OfflineQueue {
     String chave, {
     required Future<Object?> Function() guardar,
     required Future<void> Function() enviar,
+    bool Function()? naTela,
   }) async {
     _emEnvio.add(chave);
     try {
@@ -471,7 +498,9 @@ class OfflineQueue {
         await enviar();
       } on ApiException catch (e) {
         if (!e.reenviavel) {
-          await _remover(chave);
+          // Com a tela aberta a pessoa lê o erro e corrige ali; fechada, fica para revisar.
+          final viu = naTela?.call() ?? true;
+          await _resolver(chave, recusa: viu ? null : e.message);
           rethrow;
         }
         if (!guardado) rethrow;
@@ -483,17 +512,23 @@ class OfflineQueue {
         if (!guardado) rethrow;
         return false;
       }
-      await _remover(chave);
+      await _resolver(chave);
       return true;
     } finally {
       _emEnvio.remove(chave);
     }
   }
 
-  Future<void> _remover(String chave) async {
+  /// Sem `recusa`, apaga o item; com ela, guarda o motivo para a pessoa revisar.
+  Future<void> _resolver(String chave, {String? recusa}) async {
     try {
       for (final item in await _storage.getAll()) {
-        if (item.clientUuid == chave) await _storage.delete(item.id!);
+        if (item.clientUuid != chave) continue;
+        if (recusa == null) {
+          await _storage.delete(item.id!);
+        } else {
+          await _storage.marcarRecusa(item.id!, recusa);
+        }
       }
     } catch (_) {
       // Ficou na fila: o reenvio com a mesma chave recebe a resposta que o servidor já guardou.
@@ -535,6 +570,7 @@ class OfflineQueue {
 
         try {
           final p = item.payload;
+          var naoEncontrados = const <String>[];
           if (item.endpoint.contains('/pesagens')) {
             final animalId =
                 p['animal_id']?.toString() ?? item.endpoint.split('/')[2];
@@ -569,7 +605,7 @@ class OfflineQueue {
             final animalIds = (p['animal_ids'] as List<dynamic>)
                 .map((e) => e.toString())
                 .toList(growable: false);
-            await api.moveAnimals(
+            final movimento = await api.moveAnimals(
               animalIds: animalIds,
               toLoteId: p['to_lote_id'].toString(),
               movementDate: p['movement_date'] as String,
@@ -581,6 +617,7 @@ class OfflineQueue {
               origensEsperadas: (p['origens_esperadas'] as Map<String, dynamic>?)
                   ?.map((k, v) => MapEntry(k, v.toString())),
             );
+            naoEncontrados = movimento.erros;
           } else if (item.endpoint == '/vacinacoes-brucelose') {
             await api.registerBruceloseVaccination(
               animalIds: (p['animal_ids'] as List<dynamic>)
@@ -601,6 +638,14 @@ class OfflineQueue {
             );
           }
 
+          if (naoEncontrados.isNotEmpty) {
+            final motivo = 'Não encontrado(s), não movido(s): ${naoEncontrados.join(', ')}';
+            if (item.id != null) await _storage.marcarRecusa(item.id!, motivo);
+            rejeitados.add(
+              SyncItemRejected(item: item, description: item.description, reason: motivo),
+            );
+            continue;
+          }
           if (item.id != null) await deleteItem(item.id!);
           sincronizados.add(
             SyncItemSuccess(item: item, description: item.description),
@@ -626,7 +671,7 @@ class OfflineQueue {
             }
             continue;
           }
-          if (item.id != null) await deleteItem(item.id!);
+          if (item.id != null) await _storage.marcarRecusa(item.id!, e.message);
           rejeitados.add(
             SyncItemRejected(
               item: item,
