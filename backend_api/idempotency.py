@@ -3,7 +3,8 @@
 Armazena e recupera respostas de requisições HTTP idempotentes para evitar duplicações.
 
 Fluxo atômico (`executar_idempotente`): a chave é RESERVADA antes da escrita, com o
-hash do pedido, e só depois recebe a resposta final. Duas requisições simultâneas com
+hash do pedido, e recebe a resposta final na MESMA transação da escrita: ou ficam os
+dois, ou nenhum, mesmo que o servidor caia no meio. Duas requisições simultâneas com
 a mesma chave não passam juntas — a segunda vê a reserva e recebe 409. Reutilizar a
 chave com outro conteúdo é erro do cliente (422), não resposta antiga.
 """
@@ -17,7 +18,7 @@ from typing import Any, Callable, Optional
 
 from fastapi import HTTPException, Response, status
 
-from repositories.conexao import _conn
+from repositories.conexao import _conn, transacao_unica
 
 # Reserva 'em_andamento' mais velha que isso foi abandonada (processo caiu entre a
 # reserva e a resposta) e pode ser retomada por outra tentativa.
@@ -166,13 +167,16 @@ def _reserva_vencida(reservada_em: Optional[str], agora: datetime) -> bool:
 
 
 def concluir(key: str, status_code: int, response_body: dict | Any) -> None:
-    """Fecha a reserva com a resposta final."""
+    """Fecha a reserva com a resposta final. Levanta `RequisicaoEmAndamento` se ela não está mais
+    aberta: passou do prazo e outra tentativa a retomou, então a escrita desta não pode valer."""
     with _conn() as con:
-        con.execute(
+        cur = con.execute(
             "UPDATE api_idempotency_keys SET status_code = ?, response_body = ?, estado = ? "
-            "WHERE idempotency_key = ?",
-            (status_code, json.dumps(response_body), _CONCLUIDA, key),
+            "WHERE idempotency_key = ? AND estado = ?",
+            (status_code, json.dumps(response_body), _CONCLUIDA, key, _EM_ANDAMENTO),
         )
+        if cur.rowcount != 1:
+            raise RequisicaoEmAndamento(key)
 
 
 def liberar(key: str) -> None:
@@ -182,6 +186,19 @@ def liberar(key: str) -> None:
             "DELETE FROM api_idempotency_keys WHERE idempotency_key = ? AND estado = ?",
             (key, _EM_ANDAMENTO),
         )
+
+
+def _erro_em_processamento() -> HTTPException:
+    # `codigo` deixa o cliente distinguir este 409 (transitório: repetir depois)
+    # dos outros 409 (conflito de verdade, como origem divergente na movimentação).
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "codigo": CODIGO_EM_PROCESSAMENTO,
+            "mensagem": "Requisição com esta Idempotency-Key ainda está em processamento.",
+        },
+        headers={"Retry-After": "5"},
+    )
 
 
 def executar_idempotente(
@@ -194,8 +211,9 @@ def executar_idempotente(
 ) -> Any:
     """Roda `executar` uma única vez por Idempotency-Key.
 
-    Sem chave, só executa. Com chave: reserva → executa → guarda a resposta. Se
-    `executar` levantar, a reserva é desfeita e a exceção segue (erro não é cacheado).
+    Sem chave, só executa. Com chave: reserva → executa e guarda a resposta, numa
+    transação só. Se algo levantar, nada fica gravado, a reserva é desfeita e a
+    exceção segue (erro não é cacheado).
     """
     if not key:
         return executar()
@@ -208,23 +226,18 @@ def executar_idempotente(
             detail="Idempotency-Key já foi usada com outro conteúdo. Gere uma chave nova para um novo registro.",
         )
     except RequisicaoEmAndamento:
-        # `codigo` deixa o cliente distinguir este 409 (transitório: repetir depois)
-        # dos outros 409 (conflito de verdade, como origem divergente na movimentação).
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "codigo": CODIGO_EM_PROCESSAMENTO,
-                "mensagem": "Requisição com esta Idempotency-Key ainda está em processamento.",
-            },
-            headers={"Retry-After": "5"},
-        )
+        raise _erro_em_processamento()
 
     if cached is not None:
         response.status_code = cached["status_code"]
         return cached["response_body"]
 
     try:
-        out = executar()
+        with transacao_unica():
+            out = executar()
+            concluir(key, status_code, out)
+    except RequisicaoEmAndamento:
+        raise _erro_em_processamento()      # a reserva agora é de outra tentativa: não a desfaz
     except BaseException:
         try:
             liberar(key)
@@ -233,5 +246,4 @@ def executar_idempotente(
             pass
         raise
 
-    concluir(key, status_code, out)
     return out

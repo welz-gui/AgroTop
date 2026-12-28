@@ -217,6 +217,68 @@ class TestDialetoPostgres(_ExecutaEmPostgres):
             """
         )
 
+    def test_queda_e_reserva_retomada_nao_duplicam_o_registro(self):
+        """A conexão cai de verdade antes do commit; depois, duas tentativas da mesma chave correm juntas."""
+        self._executar(
+            """
+            import os
+            import uuid
+            from threading import Thread
+
+            os.environ.setdefault("AGROTOP_API_SECRET", "x" * 40)
+            import database as db
+            from fastapi.testclient import TestClient
+            from backend_api import idempotency, main
+            from backend_api.auth import get_current_user
+
+            assert db.USE_PG, "o subprocesso não selecionou PostgreSQL"
+            db.init_db()
+            aid = "QD" + uuid.uuid4().hex[:8]
+            db.add_animal(db.AnimalData(aid, "Nelore", "M", None, "2026-08-01", 300.0, 500.0, 0.0, None, None))
+            main.app.dependency_overrides[get_current_user] = lambda: {"id": 1, "username": "ci", "role": "admin"}
+            api = TestClient(main.app, raise_server_exceptions=False)
+
+            def pesar(chave):
+                return api.post(f"/animais/{aid}/pesagens", headers={"Idempotency-Key": chave},
+                                json={"peso": 310, "data": "2026-08-10", "notes": chave}).status_code
+
+            def gravadas(chave):
+                with db._conn() as con:
+                    return con.execute("SELECT COUNT(*) c FROM weighings WHERE notes=?", (chave,)).fetchone()["c"]
+
+            concluir = idempotency.concluir
+            def derruba(*a):
+                with db._conn() as con:
+                    con.execute("SELECT pg_terminate_backend(pg_backend_pid())")
+            c1 = "queda-" + aid
+            idempotency.concluir = derruba
+            assert pesar(c1) == 500
+            idempotency.concluir = concluir
+            assert gravadas(c1) == 0, "a pesagem ficou sem a chave"
+            assert (pesar(c1), pesar(c1)) == (201, 201)
+            assert gravadas(c1) == 1, gravadas(c1)
+
+            # A primeira tentativa demora mais que o prazo; a segunda retoma a reserva e termina antes.
+            c2 = "lenta-" + aid
+            original, segunda = main.add_weighing, []
+            def outra():
+                with db._conn() as con:
+                    con.execute("UPDATE api_idempotency_keys SET reservada_em='2020-01-01T00:00:00+00:00' "
+                                "WHERE idempotency_key=?", (c2,))
+                segunda.append(pesar(c2))
+            def lenta(dados):
+                main.add_weighing = original
+                t = Thread(target=outra)
+                t.start()
+                t.join(30)
+                return original(dados)
+            main.add_weighing = lenta
+            primeira = pesar(c2)
+            assert (primeira, segunda) == (409, [201]), (primeira, segunda)
+            assert gravadas(c2) == 1, gravadas(c2)
+            """
+        )
+
     def test_fila_de_sincronizacao_drena(self):
         """ADR 0005 — o mesmo cenário do SQLite, no dialeto que vai para produção.
 
