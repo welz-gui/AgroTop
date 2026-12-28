@@ -101,6 +101,7 @@ from repositories.compras import NovaCompra as NovaCompra  # noqa: F401
 from repositories import dispositivos as dispositivos  # noqa: F401
 from repositories import regras as regras  # noqa: F401
 from repositories import compras as compras  # noqa: F401
+from repositories.evidencias import TipoNaoAceito, validar_foto  # noqa: F401
 from repositories.animais import uuid_de  # noqa: F401
 from repositories.animais import (  # noqa: F401
     get_all_animals, get_all_animal_ids, count_animals, get_total_gain_kg, add_animal, move_animal, move_animals_bulk, get_movements,
@@ -3030,8 +3031,10 @@ SEX_TARGETS = {"ambos": "Machos e Fêmeas", "M": "Só Machos", "F": "Só Fêmeas
 # ─── Fotos dos Animais ───────────────────────────────────────────────────────
 
 @_writes
-def add_photo(animal_id: str, image_bytes: bytes, mime: str = "image/jpeg",
+def add_photo(animal_id: str, image_bytes: bytes,
               taken_date: Optional[str] = None, operator: str = "") -> None:
+    """Grava a foto. O tipo vem do conteúdo; levanta `TipoNaoAceito` se não for uma imagem íntegra."""
+    mime = validar_foto(image_bytes)
     taken_date = taken_date or date.today().isoformat()
     with _conn() as con:
         _uuid_foto = uuid_de(con, animal_id)

@@ -6,6 +6,7 @@ sanidade/carência e fotos dos animais.
 """
 
 import inspect
+import io
 import json
 import os
 from services.zootecnia import get_age_display, get_age_category  # noqa: E402
@@ -21,6 +22,7 @@ os.environ["AGROTOP_FORCE_SQLITE"] = "1"
 
 import jwt
 from fastapi.testclient import TestClient
+from PIL import Image
 
 import backend_api.main as main_mod
 import database as db
@@ -47,6 +49,12 @@ from repositories.conexao import _conn, configurar_sqlite
 from repositories.pesagens import get_weighings
 from repositories.sanidade import MedicationData, add_medication, get_withdrawal_end
 from services.geometria import area_hectares, perimetro_metros, validar
+
+
+def foto_de_teste(formato="JPEG", tamanho=(8, 8)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", tamanho, "green").save(buf, format=formato)
+    return buf.getvalue()
 
 
 class BackendApiTestCase(unittest.TestCase):
@@ -601,7 +609,7 @@ class TestFotosEndpoint(BackendApiTestCase):
         token = self._get_access_token()
         headers = {"Authorization": f"Bearer {token}"}
 
-        foto_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00H\x00H\x00\x00\xff\xdb\x00C\x00test-image-content"
+        foto_bytes = foto_de_teste()
 
         res = self.client.post(
             "/animais/fake_id/fotos",
@@ -618,7 +626,7 @@ class TestFotosEndpoint(BackendApiTestCase):
         headers = {"Authorization": f"Bearer {token}"}
 
         animal_id = get_all_animals()[0]["id"]
-        foto_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00H\x00H\x00\x00\xff\xdb\x00C\x00test-image-content"
+        foto_bytes = foto_de_teste()
 
         res = self.client.post(
             f"/animais/{animal_id}/fotos",
@@ -689,7 +697,7 @@ class TestFotosEndpoint(BackendApiTestCase):
         headers = {"Authorization": f"Bearer {token}"}
 
         animal_id = get_all_animals()[0]["id"]
-        foto_bytes = b"imagem_teste_bytes_12345"
+        foto_bytes = foto_de_teste("PNG")
 
         # Cadastra foto
         post_res = self.client.post(
@@ -727,7 +735,7 @@ class TestFotosEndpoint(BackendApiTestCase):
         headers = {"Authorization": f"Bearer {token}"}
 
         animal_id = get_all_animals()[0]["id"]
-        foto_bytes = b"foto_valida"
+        foto_bytes = foto_de_teste()
 
         res = self.client.post(
             f"/animais/{animal_id}/fotos",
@@ -1281,7 +1289,7 @@ class TestIdempotency(BackendApiTestCase):
         animal = get_all_animals()[0]
         animal_id = animal["id"]
         animal_uuid = animal.get("uuid") or animal.get("animal_uuid")
-        photo_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb\x00C\x00"
+        photo_bytes = foto_de_teste()
 
         res1 = self.client.post(
             f"/animais/{animal_id}/fotos",
@@ -1401,7 +1409,7 @@ class TestIdempotency(BackendApiTestCase):
         token = self._get_access_token()
         headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": "foto-chave-reusada"}
         animal_id = get_all_animals()[0]["id"]
-        jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00\xff\xdb\x00C\x00"
+        jpeg = foto_de_teste()
 
         res1 = self.client.post(
             f"/animais/{animal_id}/fotos",

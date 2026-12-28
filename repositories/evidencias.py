@@ -10,12 +10,15 @@ transação, para a evidência e a auditoria entrarem juntas.
 """
 
 import hashlib
+import io
 from typing import Optional
 
 from . import eventos
 from .conexao import _conn
 
 LIMITE_BYTES = 5 * 1024 * 1024
+# Arquivo pequeno pode virar uma imagem gigante na memória; 60 milhões cobre câmera de 50 MP.
+LIMITE_PIXELS = 60_000_000
 
 # Assinatura no começo do arquivo → tipo. É o conteúdo que decide.
 _ASSINATURAS = (
@@ -58,6 +61,32 @@ def validar(conteudo: bytes) -> str:
     mime = detectar_mime(conteudo)
     if mime is None:
         raise TipoNaoAceito("Tipo de arquivo não aceito: envie PDF, JPEG ou PNG.")
+    return mime
+
+
+def validar_foto(conteudo: bytes) -> str:
+    """Recusa o que não é uma imagem JPEG ou PNG inteira. Devolve o tipo detectado.
+
+    Abre a imagem de verdade: um arquivo só com o começo certo passaria pela assinatura e
+    derrubaria a ficha do animal na hora de exibir.
+    """
+    from PIL import Image
+
+    mime = detectar_mime(conteudo)
+    if mime not in ("image/jpeg", "image/png"):
+        raise TipoNaoAceito("O arquivo não é uma foto JPEG ou PNG.")
+    try:
+        img = Image.open(io.BytesIO(conteudo), formats=("JPEG", "PNG"))
+        inteira = img.width * img.height <= LIMITE_PIXELS
+        if inteira and mime == "image/jpeg":
+            img.draft("RGB", (1000, 1000))      # decodifica reduzida: pouca memória
+            img.load()
+        elif inteira:
+            img.verify()                        # PNG tem soma de verificação própria
+    except Exception as exc:
+        raise TipoNaoAceito("A foto está corrompida ou incompleta. Tire outra.") from exc
+    if not inteira:
+        raise TipoNaoAceito("A foto tem resolução grande demais (limite de 60 megapixels).")
     return mime
 
 

@@ -211,7 +211,7 @@ def _go(page, animal_id=None):
 def _status_badge(status):
     m = {"ativo":"badge-green ● Ativo","vendido":"badge-blue ✓ Vendido",
          "morto":"badge-red ✕ Morto","carencia":"badge-yellow ⚠ Carência"}
-    parts = m.get(status, "badge-gray "+status).split(" ",1)
+    parts = m.get(status, "badge-gray "+html.escape(str(status))).split(" ",1)
     return f'<span class="{parts[0]}">{parts[1]}</span>'
 
 def _gmd_medio_txt(v) -> str:
@@ -408,13 +408,20 @@ def _ocr_number(raw: bytes) -> Optional[str]:
     except Exception:
         return None
 
+def _mostrar_foto(imagem: bytes, **opcoes):
+    """`st.image` levanta com arquivo corrompido, e isso derrubava a ficha inteira."""
+    try:
+        st.image(imagem, **opcoes)
+    except Exception:
+        st.warning("Esta foto está corrompida e não pode ser exibida. Tire outra.")
+
 def _photo_section(animal_id: str, key_prefix: str = ""):
     """Widget de foto do animal: mostra a atual, tira nova (auto-salva) e histórico.
     A câmera só liga após clicar em 'Abrir câmera' (evita pedir permissão sempre)."""
     fotos = db.get_photos(animal_id)
     latest = db.get_latest_photo(animal_id)
     if latest:
-        st.image(latest[0], caption=f"Foto mais recente · {fotos[0]['taken_date']}", width=300)
+        _mostrar_foto(latest[0], caption=f"Foto mais recente · {fotos[0]['taken_date']}", width=300)
     else:
         st.info("📷 Sem foto ainda. Clique em **Abrir câmera** para tirar a primeira.")
 
@@ -430,7 +437,10 @@ def _photo_section(animal_id: str, key_prefix: str = ""):
             sig = f"{animal_id}:{hash(raw)}"
             if st.session_state.get("_last_photo_sig") != sig:
                 comp = _compress_image(raw)
-                db.add_photo(animal_id, comp, operator=st.session_state.user["name"])
+                try:
+                    db.add_photo(animal_id, comp, operator=st.session_state.user["name"])
+                except db.TipoNaoAceito as e:
+                    st.error(f"🚫 {e}"); return
                 st.session_state["_last_photo_sig"] = sig
                 st.success("📷 Foto salva!")
                 st.session_state[open_key] = False
@@ -446,14 +456,31 @@ def _photo_section(animal_id: str, key_prefix: str = ""):
                 if img:
                     fc1, fc2 = st.columns([3,1])
                     with fc1:
-                        st.image(img[0], caption=f["taken_date"], width=200)
+                        _mostrar_foto(img[0], caption=f["taken_date"], width=200)
                     with fc2:
                         if st.button("🗑️", key=f"{key_prefix}delph_{f['id']}"):
                             db.delete_photo(f["id"]); st.rerun()
 
+def _celula_csv(v):
+    """Texto que o Excel executaria como fórmula ao abrir o CSV ganha um apóstrofo na frente."""
+    if not isinstance(v, str) or not v.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return v
+    try:
+        float(v.replace(",", "."))      # "-3,5" é número, não fórmula
+        return v
+    except ValueError:
+        return "'" + v
+
+def _formula_vira_texto(ws) -> None:
+    """O openpyxl grava como fórmula todo texto que começa com "="; aqui nenhum é."""
+    for linha in ws.iter_rows():
+        for celula in linha:
+            if celula.data_type == "f":
+                celula.data_type = "s"
+
 def _df_to_csv(df: pd.DataFrame) -> bytes:
     buf = io.StringIO()
-    df.where(pd.notna(df), "").to_csv(buf, index=False, encoding="utf-8-sig")
+    df.where(pd.notna(df), "").map(_celula_csv).to_csv(buf, index=False, encoding="utf-8-sig")
     return buf.getvalue().encode("utf-8-sig")
 
 def _df_to_xlsx(title: str, df: pd.DataFrame) -> bytes:
@@ -493,6 +520,7 @@ def _df_to_xlsx(title: str, df: pd.DataFrame) -> bytes:
                     max_len = max(max_len, len(str(v)))
                 ws.column_dimensions[ws.cell(row=2, column=col_idx).column_letter].width = min(max_len + 3, 40)
             ws.freeze_panes = "A3"
+            _formula_vira_texto(ws)
         return buf.getvalue()
     except Exception:
         return b""
@@ -524,6 +552,7 @@ def _backup_xlsx() -> bytes:
                 df = pd.DataFrame(rows) if rows else pd.DataFrame({"(vazio)": []})
                 df = df.where(pd.notna(df), "")
                 df.to_excel(writer, index=False, sheet_name=t[:31])
+                _formula_vira_texto(writer.sheets[t[:31]])
             except Exception:
                 pd.DataFrame({"erro": [f"falha ao ler {t}"]}).to_excel(
                     writer, index=False, sheet_name=t[:31])
@@ -1611,7 +1640,7 @@ def _tab_historico(animal):
                       "medicao":'<span class="badge-blue">medição</span>'}.get(met,"")
             st.markdown(f'<div class="hist-item"><b>{_num_br(w["weight"], 1)} kg</b> {mbadge}'
                 f'<span style="color:{paleta["texto_terciario"]};font-size:.8rem;float:right">{_data_br(w["weigh_date"])}</span><br>'
-                f'<span style="color:{paleta["texto_secundario"]};font-size:.78rem">{w["operator"] or "—"}</span></div>',
+                f'<span style="color:{paleta["texto_secundario"]};font-size:.78rem">{html.escape(str(w["operator"] or "—"))}</span></div>',
                 unsafe_allow_html=True)
     with h2:
         st.markdown("**💉 Medicamentos**")
@@ -1621,7 +1650,7 @@ def _tab_historico(animal):
             st.markdown(f'<div class="hist-item" style="border-left-color:{paleta["info"]}">'
                 f'<b>{html.escape(str(m["medication_name"]))}</b> {badge}<br>'
                 f'<span style="color:{paleta["texto_terciario"]};font-size:.78rem">'
-                f'{_fmt_dose(m["dose"], m["unit"])} · {html.escape(str(m["application_route"]))} · {m["med_date"]}'
+                f'{_fmt_dose(m["dose"], m["unit"])} · {html.escape(str(m["application_route"]))} · {_data_br(m["med_date"])}'
                 f'{"  ·  carência "+str(m["withdrawal_days"])+"d" if m["withdrawal_days"] else ""}'
                 f'{"  ·  "+_produto_aplicado_txt(m) if _produto_aplicado_txt(m) else ""}'
                 f'{"  ·  piquete "+html.escape(str(m["piquete_nome"] or m["lote_id"])) if m.get("lote_id") else ""}'
@@ -1630,7 +1659,7 @@ def _tab_historico(animal):
         for mv in db.get_movements(animal["id"], limit=4):
             st.markdown(f'<div class="hist-item" style="border-left-color:{paleta["destaque"]}">'
                 f'<b>{html.escape(str(mv.get("from_name") or "—"))} → {html.escape(str(mv.get("to_name", "?")))}</b><br>'
-                f'<span style="color:{paleta["texto_terciario"]};font-size:.78rem">{mv["movement_date"]} · {html.escape(str(mv["reason"]))}</span>'
+                f'<span style="color:{paleta["texto_terciario"]};font-size:.78rem">{html.escape(str(mv["movement_date"]))} · {html.escape(str(mv["reason"]))}</span>'
                 f'</div>',unsafe_allow_html=True)
 
 
@@ -1695,10 +1724,10 @@ def _campo_animal_exibir(animal, c):
         f'<div class="card-green">'
         f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem">'
         f'<div>'
-        f'<div style="font-size:2rem;font-weight:900;color:{c["primaria"]};line-height:1.1">🐄 {animal["id"]}</div>'
+        f'<div style="font-size:2rem;font-weight:900;color:{c["primaria"]};line-height:1.1">🐄 {html.escape(str(animal["id"]))}</div>'
         f'<div style="color:{c["texto_secundario"]};font-size:.92rem;margin-top:.2rem">'
-        f'{animal["breed"]} · {sex_sym} · {cat} ({idade})<br>'
-        f'Lote: <b style="color:{c["texto"]}">{animal.get("lote_name") or "—"}</b> &nbsp;'
+        f'{html.escape(str(animal["breed"]))} · {sex_sym} · {cat} ({idade})<br>'
+        f'Lote: <b style="color:{c["texto"]}">{html.escape(str(animal.get("lote_name") or "—"))}</b> &nbsp;'
         f'{_status_badge(animal["status"])}'
         f'</div>{carencia_html}</div>'
         f'<div style="text-align:right">'
@@ -2178,7 +2207,7 @@ def _cartao_de_evento(e: dict, correcoes: list[dict]):
     with st.container():
         st.markdown(
             f'<div class="hist-item" style="border-left-color:{cor}">'
-            f'<b>{rotulo}</b> {"🔺 corrigido depois" if correcoes else ""}<br>'
+            f'<b>{html.escape(str(rotulo))}</b> {"🔺 corrigido depois" if correcoes else ""}<br>'
             f'<span style="color:{c["texto_secundario"]};font-size:.82rem">'
             f'ocorreu: {ocorrido} · registrado: {registrado}{atraso}'
             f'{"  ·  por: " + html.escape(e["usuario_registro"]) if e.get("usuario_registro") else ""}'
@@ -2433,7 +2462,7 @@ def _render_tab_mov(aid):
                 f'{";opacity:.65" if cancelada else ""}">'
                 f'<b>{rota}</b><br>'
                 f'<span style="color:{c["texto_secundario"]};font-size:.82rem">'
-                f'{mv["movement_date"]} · {html.escape(str(mv["reason"]))} · {html.escape(str(mv.get("operator") or "—"))}'
+                f'{html.escape(str(mv["movement_date"]))} · {html.escape(str(mv["reason"]))} · {html.escape(str(mv.get("operator") or "—"))}'
                 f'</span>{rodape}</div>',unsafe_allow_html=True)
     else:
         st.info("Nenhuma movimentação registrada.")
@@ -2737,7 +2766,7 @@ def page_animal():
 
     header, header_action = st.columns([3, 1])
     with header:
-        st.markdown(f"## 🐄 Ficha — {animal['id']}  {_status_badge(animal['status'])}",
+        st.markdown(f"## 🐄 Ficha — {html.escape(str(animal['id']))}  {_status_badge(animal['status'])}",
             unsafe_allow_html=True)
     with header_action:
         if st.button("📱 Abrir no Campo", key=f"campo_header_{aid}",
@@ -3050,7 +3079,7 @@ def _render_lote_card(l):
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap">
         <div>
-          <b style="font-size:1.1rem;color:{c["texto"]}">{l['id']} — {l['name']}</b>&nbsp;{status_badge}
+          <b style="font-size:1.1rem;color:{c["texto"]}">{html.escape(str(l['id']))} — {html.escape(str(l['name']))}</b>&nbsp;{status_badge}
           <div style="color:{c["texto_secundario"]};font-size:.82rem;margin-top:.2rem">
             {l['area_ha']} ha · {cap_txt} · {dias_ocup}
           </div>
@@ -5059,9 +5088,9 @@ def _render_recomendacoes(foco):
             classe = _GRAVIDADE_CARD.get(r.get("severidade"), "card-yellow")
             acao = r.get("acao")
             st.markdown(
-                f'<div class="{classe}"><b>{r.get("titulo","")}</b><br>'
-                f'{r.get("motivo","")}'
-                + (f'<br><i>👉 {acao}</i>' if acao else "")
+                f'<div class="{classe}"><b>{html.escape(str(r.get("titulo","")))}</b><br>'
+                f'{html.escape(str(r.get("motivo","")))}'
+                + (f'<br><i>👉 {html.escape(str(acao))}</i>' if acao else "")
                 + '</div>', unsafe_allow_html=True)
     else:
         st.success("✅ Nenhuma recomendação no momento.")
@@ -5081,7 +5110,7 @@ def _render_alertas_sumidos(foco, alerts):
         for a in alerts["sumidos"]:
             c1,c2=st.columns([3,1])
             with c1:
-                st.markdown(f'<div class="card-red">🔴 <b>{a["id"]}</b> — {a["breed"]} — '
+                st.markdown(f'<div class="card-red">🔴 <b>{html.escape(str(a["id"]))}</b> — {html.escape(str(a["breed"]))} — '
                     f'Sem pesagem há <b>{a["days_since_weighing"]} dias</b></div>',
                     unsafe_allow_html=True)
             with c2:
@@ -5099,7 +5128,7 @@ def _render_alertas_carencia(foco, alerts):
     st.subheader(f"🟡 Em Período de Carência ({len(alerts['carencia'])})")
     if alerts["carencia"]:
         for a in alerts["carencia"]:
-            st.markdown(f'<div class="card-yellow">🟡 <b>{a["id"]}</b> — {a["breed"]} — '
+            st.markdown(f'<div class="card-yellow">🟡 <b>{html.escape(str(a["id"]))}</b> — {html.escape(str(a["breed"]))} — '
                 f'Carência até <b>{a["withdrawal_end"]}</b> '
                 f'(<b>{a["days_remaining"]} dias restantes</b>)</div>',
                 unsafe_allow_html=True)
@@ -5134,8 +5163,8 @@ def _render_alertas_estoque(foco, low):
     if low:
         for i in low:
             pct=i["current_stock"]/i["min_stock"]*100 if i["min_stock"] else 0
-            st.markdown(f'<div class="card-yellow">⚠️ <b>{i["name"]}</b> — '
-                f'Estoque: <b>{_num_br(i["current_stock"], 1)} {i["unit"]}</b> '
+            st.markdown(f'<div class="card-yellow">⚠️ <b>{html.escape(str(i["name"]))}</b> — '
+                f'Estoque: <b>{_num_br(i["current_stock"], 1)} {html.escape(str(i["unit"]))}</b> '
                 f'(mínimo: {_num_br(i["min_stock"], 0)}) — <b>{_num_br(pct, 0)}% do mínimo</b></div>',
                 unsafe_allow_html=True)
         if st.button("📦 Ir para Estoque",type="primary"):
@@ -6639,10 +6668,10 @@ def _nutricao_planos_ativos(lotes):
                 with c1:
                     st.markdown(
                         f'<div class="hist-item">'
-                        f'<b>{p["product_name"]}</b> — {_num_br(p["quantity"], 0)} {p["unit"]} '
-                        f'· <span style="color:{c["primaria"]}">{freq}</span> · {ativo} '
+                        f'<b>{html.escape(str(p["product_name"]))}</b> — {_num_br(p["quantity"], 0)} {html.escape(str(p["unit"]))} '
+                        f'· <span style="color:{c["primaria"]}">{html.escape(str(freq))}</span> · {ativo} '
                         f'· desde {_data_br(p["vigente_de"])}'
-                        f'{"  · vinc. estoque: "+p["insumo_name"] if p.get("insumo_name") else ""}'
+                        f'{"  · vinc. estoque: "+html.escape(str(p["insumo_name"])) if p.get("insumo_name") else ""}'
                         f'</div>', unsafe_allow_html=True)
                 with c2:
                     novo = 0 if p["active"] else 1
