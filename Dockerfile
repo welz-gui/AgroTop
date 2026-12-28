@@ -47,6 +47,11 @@ ENV PATH="/opt/venv/bin:$PATH" \
 # Copia código da aplicação (ignora testes, mobile, secrets via .dockerignore)
 COPY . .
 
+# O Cloud Run roda em UTC: das 21h à meia-noite, `date.today()` já era amanhã e a carência
+# deixava de bloquear um dia antes. Fuso desconhecido cai em UTC sem erro, então o build confere.
+ENV TZ=America/Sao_Paulo
+RUN python -c "import datetime as d; assert d.datetime.now().astimezone().utcoffset() == d.timedelta(hours=-3)"
+
 # 8501 é o padrão do Streamlit — o que `docker run -p 8501:8501` e o
 # fly.toml esperam. Mas plataformas como o Cloud Run injetam a própria
 # porta via a variável $PORT (ex.: 8080) e exigem que o container escuta

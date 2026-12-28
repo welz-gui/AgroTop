@@ -285,6 +285,16 @@ def _data_br(value) -> str:
     except (TypeError, ValueError):
         return str(value)
 
+def _iso_local(value) -> str:
+    """Carimbo ISO com fuso (gravado em UTC) → mesma hora no fuso do servidor.
+    Data simples, carimbo sem fuso e texto que não é data voltam como vieram."""
+    texto = str(value or "")
+    try:
+        instante = datetime.fromisoformat(texto)
+    except ValueError:
+        return texto
+    return instante.astimezone().isoformat() if instante.tzinfo else texto
+
 def _fmt_dose(dose, unit: str) -> str:
     """Dose + unidade formatadas: '10,0 ml', '2,0 doses', '1,0 comprimido'."""
     plurais = {"dose": "doses", "comprimido": "comprimidos"}
@@ -2135,8 +2145,8 @@ def _linha_do_tempo_do_animal(animal: dict):
 
 
 def _cartao_de_evento(e: dict, correcoes: list[dict]):
-    ocorrido = (e.get("ocorrido_em") or "")[:16].replace("T", " ")
-    registrado = (e.get("registrado_em") or "")[:16].replace("T", " ")
+    ocorrido = _iso_local(e.get("ocorrido_em"))[:16].replace("T", " ")
+    registrado = _iso_local(e.get("registrado_em"))[:16].replace("T", " ")
     atraso = ""
     try:
         d1 = datetime.fromisoformat(e["ocorrido_em"])
@@ -2168,7 +2178,7 @@ def _cartao_de_evento(e: dict, correcoes: list[dict]):
             + '</div>', unsafe_allow_html=True)
 
         for corr in correcoes:
-            st.caption(f"↳ corrigido por evento #{corr['id']} ({corr['ocorrido_em'][:10]}): "
+            st.caption(f"↳ corrigido por evento #{corr['id']} ({_iso_local(corr['ocorrido_em'])[:10]}): "
                        f"{corr.get('justificativa', '')}")
 
         if e["tipo"] not in ("correcao", "estorno"):
@@ -2253,7 +2263,7 @@ def _revisar_pesagem(aid: str):
             f'<span class="badge-gray">Cancelada</span><br>'
             f'<span style="color:{c["texto_secundario"]};font-size:.8rem">'
             f'cancelada por {html.escape(str(w.get("cancelada_por") or "—"))} em '
-            f'{_data_br(str(w["cancelada_em"])[:10])} · motivo: '
+            f'{_data_br(_iso_local(w["cancelada_em"]))} · motivo: '
             f'{html.escape(str(w.get("motivo_cancelamento") or "—"))}</span></div>',
             unsafe_allow_html=True)
     with st.expander("✏️ Corrigir ou cancelar uma pesagem"):
@@ -2312,7 +2322,7 @@ def _render_tab_med(meds):
             if cancelada:
                 rodape=(f'<br><span style="color:{c["texto_secundario"]};font-size:.8rem">'
                         f'cancelada por {html.escape(str(m_.get("cancelada_por") or "—"))} em '
-                        f'{_data_br(str(m_["cancelada_em"])[:10])} · motivo: '
+                        f'{_data_br(_iso_local(m_["cancelada_em"]))} · motivo: '
                         f'{html.escape(str(m_.get("motivo_cancelamento") or "—"))}</span>')
             elif m_.get("corrige_id"):
                 rodape=(f'<br><span style="color:{c["texto_secundario"]};font-size:.8rem">'
@@ -2399,7 +2409,7 @@ def _render_tab_mov(aid):
                 rota = f'<s>{rota}</s>  <span class="badge-gray">Cancelada</span>'
                 rodape = (f'<br><span style="color:{c["texto_secundario"]};font-size:.8rem">'
                           f'cancelada por {html.escape(str(mv.get("cancelada_por") or "—"))} em '
-                          f'{_data_br(str(mv["cancelada_em"])[:10])} · motivo: '
+                          f'{_data_br(_iso_local(mv["cancelada_em"]))} · motivo: '
                           f'{html.escape(str(mv.get("motivo_cancelamento") or "—"))}</span>')
             elif mv.get("corrige_id"):
                 rodape = (f'<br><span style="color:{c["texto_secundario"]};font-size:.8rem">'
@@ -8198,7 +8208,7 @@ def _sinc_acompanhar(pendentes: list[dict]):
                "É o que dá o histórico técnico que o §10.2 pede.")
 
     rot = {f"#{e['id']} · {_TIPO_EVENTO_ROTULO.get(e['tipo'], e['tipo'])} · "
-           f"{e['ocorrido_em'][:10]} · atual: {sincronizacao_rotulo(e['situacao_sincronizacao'])}": e
+           f"{_iso_local(e['ocorrido_em'])[:10]} · atual: {sincronizacao_rotulo(e['situacao_sincronizacao'])}": e
            for e in pendentes}
     evento = rot[st.selectbox("Evento", list(rot), key="sinc_ac_evento")]
 
@@ -8235,7 +8245,7 @@ def _sinc_acompanhar(pendentes: list[dict]):
         hist = db.eventos.historico_de_sincronizacao(evento["id"])
         if hist:
             st.dataframe(
-                pd.DataFrame([{"Quando": h["registrado_em"][:16].replace("T", " "),
+                pd.DataFrame([{"Quando": _iso_local(h["registrado_em"])[:16].replace("T", " "),
                               "Sistema": h["sistema"], "Situação": sincronizacao_rotulo(h["situacao"]),
                               "Protocolo": h.get("protocolo") or "—",
                               "Conferido por": h.get("conferido_por") or "—"}
@@ -8251,7 +8261,7 @@ def _sinc_fechar_em_lote(pendentes: list[dict]):
                "obrigação de comunicar que continua de pé; use a aba ao lado.")
 
     rot = {f"#{e['id']} · {_TIPO_EVENTO_ROTULO.get(e['tipo'], e['tipo'])} · "
-           f"{e['ocorrido_em'][:10]}": e for e in pendentes}
+           f"{_iso_local(e['ocorrido_em'])[:10]}": e for e in pendentes}
     escolhidos = st.multiselect("Eventos", list(rot), key="sinc_lote_eventos")
 
     c1, c2 = st.columns(2)
