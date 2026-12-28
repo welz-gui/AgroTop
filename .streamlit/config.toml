@@ -12,6 +12,8 @@ port                  = 8501
 enableCORS            = false
 enableXsrfProtection  = true
 enableStaticServing   = true
+# O padrão é 200 MB, e o servidor tem 1 GB de memória. O maior arquivo aceito (CAR) não chega perto.
+maxUploadSize         = 20
 
 [browser]
 gatherUsageStats      = false

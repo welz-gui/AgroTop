@@ -128,6 +128,8 @@ from repositories.dispositivos import mudar_status, por_codigo
 from repositories.pesagens import (
     WeighingCreate,
     add_weighing,
+    importar_pesagens,
+    pesagens_registradas,
     cancelar_pesagem,
     corrigir_pesagem,
     get_weighing_history,
@@ -573,8 +575,8 @@ def importar_pesagens_csv(
                 detail="Não foi possível decodificar o arquivo.",
             )
 
-    ativos = get_all_animal_ids(status="ativo")
-    resultado = parse_pesagens(texto, ids_conhecidos=ativos)
+    no_rebanho = get_all_animal_ids(status="ativo") | get_all_animal_ids(status="carencia")
+    resultado = parse_pesagens(texto, ids_conhecidos=no_rebanho, ja_registradas=pesagens_registradas())
     aceitas_raw = resultado["aceitas"]
     rejeitadas = resultado["rejeitadas"]
     total_linhas = resultado["total_linhas"]
@@ -608,16 +610,12 @@ def importar_pesagens_csv(
     if should_confirm and aceitas_com_alertas:
         operator = user.get("username", "") if user else ""
         notes = f"importado de {filename}" if filename else "importado de CSV"
-        for linha in aceitas_com_alertas:
-            add_weighing(WeighingCreate(
-                animal_id=linha["animal_id"],
-                weight=linha["peso"],
-                weigh_date=linha["data"],
-                operator=operator,
-                notes=notes,
-                method="pesado",
-            ))
-            gravadas += 1
+        try:
+            gravadas = importar_pesagens(aceitas_com_alertas, operator=operator, notes=notes)
+        except RevisaoNaoPermitida as exc:
+            raise _erro_da_revisao(exc)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
 
     return {
         "total_linhas": total_linhas,

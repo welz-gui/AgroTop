@@ -32,11 +32,14 @@ def parse_pesagens(
     texto: str,
     *,
     ids_conhecidos: set[str] | None = None,
+    ja_registradas: set[tuple[str, str, float]] | None = None,
 ) -> dict:
     """Interpreta um CSV de pesagens.
 
     `ids_conhecidos`: brincos existentes no rebanho. Se None, não valida existência.
     (É injetado justamente para a função não precisar do banco.)
+    `ja_registradas`: pesagens vigentes, como (brinco, data ISO, peso). Se vier, a linha que já
+    está nele, ou repetida no próprio arquivo, é rejeitada.
 
     Retorna:
         {
@@ -53,6 +56,7 @@ def parse_pesagens(
 
     separador = _detectar_separador(nao_vazias)
     primeira_linha = True
+    vistas = set(ja_registradas or ())
 
     for numero, conteudo in enumerate(linhas, start=1):
         if not conteudo.strip():
@@ -86,7 +90,7 @@ def parse_pesagens(
                 except ValueError:
                     motivo = f"peso inválido: '{peso_texto}'"
                 else:
-                    if peso <= 0 or peso > 1500:
+                    if not 0 < peso <= 1500:      # assim o NaN também cai aqui
                         motivo = (
                             f"peso fora da faixa plausível: {peso:g} kg"
                         )
@@ -103,7 +107,13 @@ def parse_pesagens(
                             and animal_id not in ids_conhecidos
                         ):
                             motivo = f"animal não encontrado: {animal_id}"
+                        elif (
+                            ja_registradas is not None
+                            and (animal_id, data_pesagem.isoformat(), peso) in vistas
+                        ):
+                            motivo = "pesagem já registrada"
                         else:
+                            vistas.add((animal_id, data_pesagem.isoformat(), peso))
                             resultado["aceitas"].append(
                                 {
                                     "animal_id": animal_id,
