@@ -1,9 +1,43 @@
 """Modelos Pydantic (schemas) da API Backend AgroTop."""
 
 from dataclasses import dataclass
-from typing import Any, Literal, Optional, Union
+from datetime import date
+from typing import Annotated, Any, Literal, Optional, Union
 from fastapi import File, Form, UploadFile
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic_core import PydanticCustomError
+
+# As mensagens vão para a tela do app (item recusado), por isso em português.
+
+
+def _data_iso(valor: str) -> str:
+    try:
+        if date.fromisoformat(valor).isoformat() == valor:
+            return valor
+    except ValueError:
+        pass
+    raise PydanticCustomError("data_invalida", "Data inválida: use o formato AAAA-MM-DD.")
+
+
+def _nao_futura(valor: str) -> str:
+    if valor > date.today().isoformat():
+        raise PydanticCustomError("data_futura", "A data não pode ser futura.")
+    return valor
+
+
+def _entre(nome: str, minimo: int, maximo: int) -> AfterValidator:
+    """Faixa fechada. `NaN` e infinito também ficam de fora."""
+    def confere(valor):
+        if not minimo <= valor <= maximo:
+            raise PydanticCustomError(
+                "fora_da_faixa", "{nome} deve estar entre {minimo} e {maximo}.",
+                {"nome": nome, "minimo": minimo, "maximo": maximo})
+        return valor
+    return AfterValidator(confere)
+
+
+DataISO = Annotated[str, AfterValidator(_data_iso)]
+DataJaOcorrida = Annotated[DataISO, AfterValidator(_nao_futura)]
 
 
 class LoginInput(BaseModel):
@@ -78,8 +112,10 @@ class AnimalDetail(AnimalSummary):
 class PesagemInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    peso: float = Field(..., gt=0, description="Peso em quilogramas (deve ser > 0)")
-    data: str = Field(..., description="Data da pesagem no formato YYYY-MM-DD")
+    # Mesmo teto do formulário da web.
+    peso: Annotated[float, _entre("Peso (kg)", 0, 2000)] = Field(
+        ..., gt=0, description="Peso em quilogramas (deve ser > 0)")
+    data: DataJaOcorrida = Field(..., description="Data da pesagem no formato YYYY-MM-DD")
     method: str = Field(default="pesado", description="Método da pesagem (ex: pesado, estimado, fita)")
     notes: str = Field(default="", description="Observações opcionais")
 
@@ -134,7 +170,7 @@ class CorrigirMovimentacaoInput(BaseModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     to_lote_id: str = Field(..., min_length=1, description="Piquete de destino correto")
-    movement_date: str = Field(..., description="Data da movimentação no formato AAAA-MM-DD")
+    movement_date: DataJaOcorrida = Field(..., description="Data da movimentação no formato AAAA-MM-DD")
     reason: Optional[str] = Field(default="manejo")
     notes: Optional[str] = Field(default="")
     motivo: str
@@ -188,7 +224,7 @@ class MovimentarInput(BaseModel):
 
     animal_ids: list[str] = Field(..., min_length=1, description="Lista de IDs dos animais a movimentar")
     to_lote_id: str = Field(..., min_length=1, description="ID do piquete de destino")
-    movement_date: str = Field(..., description="Data da movimentação no formato AAAA-MM-DD")
+    movement_date: DataJaOcorrida = Field(..., description="Data da movimentação no formato AAAA-MM-DD")
     reason: Optional[str] = Field(default="manejo", description="Motivo da movimentação (default: manejo)")
     notes: Optional[str] = Field(default="", description="Observações opcionais")
     lote_origem_esperado: Optional[str] = Field(
@@ -269,11 +305,11 @@ class MedicamentoInput(BaseModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     medicamento: str
-    dose: float
+    dose: Annotated[float, _entre("Dose", 0, 100_000)]
     unidade: str
     via: str
-    carencia_dias: int
-    data: str
+    carencia_dias: Annotated[int, _entre("Carência (dias)", 0, 3650)]
+    data: DataISO
     protocolo_id: Optional[int] = None
     notas: Optional[str] = None
     # Produto aplicado (opcionais). Validade AAAA-MM-DD anterior à data é recusada (422).
@@ -431,7 +467,7 @@ class ConfirmarTratoInput(BaseModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     situacao: Literal["feito", "parcial", "nao_feito"]
-    quantidade_aplicada: float
+    quantidade_aplicada: Annotated[float, _entre("Quantidade aplicada", 0, 1_000_000)]
     baixar_estoque: bool
     notas: Optional[str] = None
 

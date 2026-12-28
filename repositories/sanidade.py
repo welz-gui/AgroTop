@@ -13,7 +13,7 @@ from .animais import get_all_animals
 from .animais import lote_na_data, uuid_de
 from . import eventos
 from .conexao import _cache, _conn, _writes
-from .revisao import foto
+from .revisao import foto, recusar_depois_da_saida
 from services.tratamento import TratamentoInvalido, normalizar_produto
 from services.zootecnia import get_age_months
 
@@ -108,6 +108,7 @@ def _inserir_aplicacao(con, data: MedicationData, *, corrige_id: Optional[int] =
     _uuid = uuid_de(con, data.animal_id)
     if _uuid is None:
         raise ValueError(f"Animal {data.animal_id} não encontrado.")
+    recusar_depois_da_saida(con, _uuid, data.med_date)
     produto = normalizar_produto(
         data.principio_ativo, data.lote_produto, data.validade_produto, data.med_date)
     if not produto["principio_ativo"] and data.insumo_id:
@@ -339,7 +340,8 @@ def get_withdrawal_end_batch(animal_ids: list[str]) -> dict[str, Optional[date]]
         return {aid: None for aid in animal_ids}
 
     df = pd.DataFrame(wd_records)
-    df["med_date"] = pd.to_datetime(df["med_date"])
+    # Data ilegível fica de fora, como em `get_withdrawal_end`: uma linha não derruba o relatório.
+    df["med_date"] = pd.to_datetime(df["med_date"], format="%Y-%m-%d", errors="coerce")
     df["end_date"] = df["med_date"] + pd.to_timedelta(df["wd_days"], unit="D")
     # Só a carência ainda vigente (fim depois de hoje), como em `get_withdrawal_end`:
     # sem isto, a tela e a API mostravam "Carência até" uma data que já passou.

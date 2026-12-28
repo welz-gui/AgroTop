@@ -60,6 +60,11 @@ class FeedingCheckData:
     insumo_id: Optional[int] = None
     quantity_unit: str = "kg"
 
+
+class TratoJaConfirmado(ValueError):
+    """O trato já tem confirmação no período (dia, semana ou mês). Nada é gravado."""
+
+
 # ─── Reexportação da camada de regras (Fase A2) ──────────────────────────────
 # Mantém `db.kg_to_arrobas`, `db._hash`, `db.CARCASS_YIELD` etc. funcionando para
 # os chamadores existentes. Código novo deve importar de `services/` diretamente.
@@ -123,7 +128,7 @@ from repositories.sanidade import (  # noqa: F401
 from repositories import vacinacao_brucelose  # noqa: F401
 from repositories.vacinacao_brucelose import NovaVacinacao, VacinacaoInvalida  # noqa: F401
 from repositories.revisao import (  # noqa: F401
-    RegistroNaoEncontrado, RegistroJaCancelado, RevisaoNaoPermitida,
+    AnimalForaDoRebanho, RegistroNaoEncontrado, RegistroJaCancelado, RevisaoNaoPermitida,
 )
 from repositories.financeiro import (  # noqa: F401
     _costs_by_animal, get_total_cost, get_animal_costs, get_all_animal_costs,
@@ -2251,6 +2256,14 @@ def delete_feeding_plan(plan_id: int) -> None:
 @_writes
 def add_feeding_check(data: FeedingCheckData) -> None:
     with _conn() as con:
+        # Escrever na linha do plano a trava até o fim da transação: dois toques ao mesmo tempo
+        # entram em fila, e o segundo já enxerga a confirmação do primeiro.
+        con.execute("UPDATE feeding_plans SET active=active WHERE id=?", (data.plan_id,))
+        plano = con.execute(
+            "SELECT p.frequency, (SELECT MAX(check_date) FROM feeding_checks WHERE plan_id=p.id) AS ultima "
+            "FROM feeding_plans p WHERE p.id=?", (data.plan_id,)).fetchone()
+        if plano and _no_mesmo_periodo(plano["frequency"], plano["ultima"], data.check_date):
+            raise TratoJaConfirmado("Este trato já foi confirmado neste período.")
         con.execute(
             """INSERT INTO feeding_checks
                (plan_id,lote_id,check_date,status,actual_quantity,operator,notes)
@@ -2318,6 +2331,14 @@ def _period_key(freq: str, d: date) -> str:
     return d.isoformat()   # diário (ou padrão)
 
 
+def _no_mesmo_periodo(freq: str, a: Optional[str], b: str) -> bool:
+    """As duas datas caem no mesmo dia/semana/mês do plano? Data ausente ou ilegível: não."""
+    try:
+        return _period_key(freq, date.fromisoformat(a)) == _period_key(freq, date.fromisoformat(b))
+    except (ValueError, TypeError):
+        return False
+
+
 def get_pending_feedings(ref_date: Optional[date] = None) -> list[dict]:
     """Retorna os planos de nutrição ativos e, para cada um, se já foi confirmado
     no período atual (dia/semana/mês). Só há planos para piquetes cadastrados pelo
@@ -2343,14 +2364,8 @@ def get_pending_feedings(ref_date: Optional[date] = None) -> list[dict]:
 
         result = []
         for p in plans:
-            done = False
             last_date = last_checks.get(p["id"])
-            if last_date:
-                try:
-                    ld = datetime.strptime(last_date, "%Y-%m-%d").date()
-                    done = _period_key(p["frequency"], ld) == _period_key(p["frequency"], ref)
-                except (ValueError, TypeError):
-                    done = False
+            done = _no_mesmo_periodo(p["frequency"], last_date, ref.isoformat())
             result.append({**p, "done_this_period": done, "last_check": last_date})
     return result
 

@@ -16,7 +16,7 @@ from . import eventos
 from .conexao import _cache, _conn, _writes
 from .revisao import (
     RegistroJaCancelado, RegistroNaoEncontrado, RevisaoNaoPermitida,
-    foto, motivo_obrigatorio, versao_do_evento,
+    foto, motivo_obrigatorio, recusar_depois_da_saida, versao_do_evento,
 )
 from services.zootecnia import gmd, pesagens_reais
 
@@ -100,6 +100,7 @@ def add_weighing(data: WeighingCreate) -> bool:
         ).fetchone()
         if a is None:
             raise ValueError(f"Animal {data.animal_id} não encontrado.")
+        recusar_depois_da_saida(con, a["uuid"], data.weigh_date)
         ultima = con.execute(
             "SELECT MAX(weigh_date) AS d FROM weighings WHERE animal_uuid=? AND cancelada_em IS NULL",
             (a["uuid"],)

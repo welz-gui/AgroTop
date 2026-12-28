@@ -153,6 +153,70 @@ class TestDialetoPostgres(_ExecutaEmPostgres):
             """
         )
 
+    def test_trato_simultaneo_animal_vendido_e_piquete_apagado(self):
+        """O bloqueio de linha e o erro de chave estrangeira só são de verdade no Postgres."""
+        self._executar(
+            """
+            import os
+            import time
+            import uuid
+            from concurrent.futures import ThreadPoolExecutor
+
+            os.environ.setdefault("AGROTOP_API_SECRET", "x" * 40)
+            import database as db
+
+            assert db.USE_PG, "o subprocesso não selecionou PostgreSQL"
+            db.init_db()
+            s = uuid.uuid4().hex[:8]
+            aid, lote = "VD" + s, "L" + s
+            db.add_lote(db.LoteData(lote, lote, 1, 1))
+            with db._conn() as con:
+                insumo = con.execute(
+                    "INSERT INTO insumos (name,category,unit,current_stock) VALUES(?,?,?,?) RETURNING id",
+                    (s, "nutricao", "kg", 100)).fetchone()["id"]
+                plano = con.execute(
+                    "INSERT INTO feeding_plans (lote_id,product_name,quantity,unit,frequency,insumo_id,active) "
+                    "VALUES(?,?,?,?,?,?,1) RETURNING id", (lote, s, 5, "kg", "diario", insumo)).fetchone()["id"]
+
+            def confirmar(_):
+                try:
+                    db.add_feeding_check(db.FeedingCheckData(
+                        plan_id=plano, lote_id=lote, check_date="2026-08-10", status="feito",
+                        actual_quantity=5, deduct_stock=True, insumo_id=insumo))
+                    return "ok"
+                except db.TratoJaConfirmado:
+                    return "repetido"
+
+            # Pausa entre ler e gravar: sem o bloqueio da linha, todos leriam "ainda não confirmado".
+            original = db._no_mesmo_periodo
+            def devagar(*a):
+                time.sleep(0.3)
+                return original(*a)
+            db._no_mesmo_periodo = devagar
+            with ThreadPoolExecutor(4) as pool:
+                r = sorted(pool.map(confirmar, range(4)))
+            assert r == ["ok"] + ["repetido"] * 3, r
+            with db._conn() as con:
+                estoque = con.execute("SELECT current_stock e FROM insumos WHERE id=?", (insumo,)).fetchone()["e"]
+            assert estoque == 95, estoque
+
+            db.add_animal(db.AnimalData(aid, "Nelore", "M", None, "2026-08-01", 300.0, 500.0, 0.0, lote, None))
+            from fastapi.testclient import TestClient
+            from backend_api.auth import get_current_user
+            from backend_api.main import app
+            app.dependency_overrides[get_current_user] = lambda: {"id": 1, "username": "ci", "role": "admin"}
+            api = TestClient(app, raise_server_exceptions=False)
+            mover = {"animal_ids": [aid], "to_lote_id": "NAO-EXISTE", "movement_date": "2026-08-02"}
+            res = api.post("/animais/movimentar", json=mover)
+            assert res.status_code == 422, (res.status_code, res.text)
+
+            db.register_sale(db.SaleParams([aid], "2026-08-05", "criacao", "cabeca", 1000))
+            pesar = lambda dia: api.post(f"/animais/{aid}/pesagens", json={"peso": 310, "data": dia}).status_code
+            assert pesar("2026-08-06") == 422
+            assert pesar("2026-08-05") == 201
+            """
+        )
+
     def test_fila_de_sincronizacao_drena(self):
         """ADR 0005 — o mesmo cenário do SQLite, no dialeto que vai para produção.
 

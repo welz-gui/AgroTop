@@ -21,6 +21,28 @@ class RevisaoNaoPermitida(ValueError):
     """A revisão pedida não pode ser feita (sem motivo, ou contra uma regra do registro)."""
 
 
+class AnimalForaDoRebanho(RevisaoNaoPermitida):
+    """O registro é de depois da venda ou do óbito do animal. Nada é gravado."""
+
+
+def recusar_depois_da_saida(con, animal_uuid: str, data: str) -> None:
+    """Recusa manejo datado depois da venda ou do óbito vigente. Até a data da saída (inclusive)
+    vale: é o que foi feito no curral antes da venda e só sincronizou depois."""
+    r = con.execute(
+        """SELECT a.id, (SELECT MAX(saida) FROM (
+                      SELECT sale_date AS saida FROM sales
+                       WHERE animal_uuid=a.uuid AND cancelada_em IS NULL
+                      UNION ALL
+                      SELECT death_date FROM deaths
+                       WHERE animal_uuid=a.uuid AND cancelada_em IS NULL) s) AS saida
+             FROM animals a WHERE a.uuid=? AND a.status IN ('vendido','morto')""",
+        (animal_uuid,)).fetchone()
+    if r is not None and r["saida"] and str(data)[:10] > str(r["saida"])[:10]:
+        dia = "/".join(reversed(str(r["saida"])[:10].split("-")))
+        raise AnimalForaDoRebanho(
+            f"O animal {r['id']} saiu do rebanho em {dia} e não aceita registro depois dessa data.")
+
+
 def motivo_obrigatorio(motivo) -> str:
     """Motivo sem espaços repetidos; vazio é recusado."""
     m = " ".join(str(motivo or "").split())
