@@ -10,6 +10,7 @@ Scripts de manutenção em `tools/` são a única exceção — eles precisam de
 explícito de transação.
 """
 
+import functools
 import os
 import sqlite3
 import threading
@@ -302,7 +303,19 @@ try:
     import streamlit as _st
 
     def _cache(fn):
-        return _st.cache_data(ttl=120, show_spinner=False)(fn)
+        # O cache é do processo, e o que cada pessoa vê não é igual: a propriedade entra na chave,
+        # inclusive de quem só soma ou conta em cima de outra leitura (`get_rebanho_stats`).
+        def por_propriedade(propriedade, /, *args, **kwargs):
+            return fn(*args, **kwargs)
+        por_propriedade.__module__ = fn.__module__
+        por_propriedade.__qualname__ = fn.__qualname__      # o streamlit separa os caches por isto
+        guardada = _st.cache_data(ttl=120, show_spinner=False)(por_propriedade)
+
+        @functools.wraps(fn)
+        def chamada(*args, **kwargs):
+            from .escopo import propriedade              # import tardio: `escopo` importa este módulo
+            return guardada(propriedade(), *args, **kwargs)
+        return chamada
 
     def clear_cache() -> None:
         try:
@@ -320,7 +333,6 @@ except Exception:
 def _writes(fn):
     """Decorador para funções de gravação: limpa o cache após executar,
     garantindo que a próxima leitura reflita a alteração imediatamente."""
-    import functools
 
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):

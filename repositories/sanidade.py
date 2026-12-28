@@ -11,7 +11,7 @@ from typing import Optional
 
 from .animais import get_all_animals
 from .animais import lote_na_data, uuid_de
-from . import eventos
+from . import escopo, eventos
 from .conexao import _cache, _conn, _writes
 from .revisao import foto, recusar_depois_da_saida
 from services.tratamento import TratamentoInvalido, normalizar_produto
@@ -57,13 +57,14 @@ class ProtocolData:
 @_cache
 def _medications_by_animal() -> dict:
     """Todos os medicamentos agrupados por animal (mais recente primeiro). 1 consulta."""
+    so, p = escopo.sql("a.property_id")
     with _conn() as con:
         rows = con.execute(
             """SELECT m.*, a.id AS animal_id, l.name AS piquete_nome
                FROM medications m JOIN animals a ON a.uuid=m.animal_uuid
                LEFT JOIN lotes l ON l.id=m.lote_id
-               WHERE m.cancelada_em IS NULL
-               ORDER BY m.med_date DESC, m.id DESC"""
+               WHERE m.cancelada_em IS NULL""" + so + """
+               ORDER BY m.med_date DESC, m.id DESC""", p
         ).fetchall()
     out: dict = {}
     for r in rows:
@@ -80,13 +81,13 @@ def get_medications(animal_id: str, limit: Optional[int] = None) -> list[dict]:
 def get_medication_history(animal_id: str) -> list[dict]:
     """Todas as aplicações do animal, vigentes e canceladas (sem cache): é o histórico
     que a ficha mostra para a correção ficar visível ao lado do original."""
+    so, p = escopo.sql("a.property_id")
     with _conn() as con:
         rows = con.execute(
             """SELECT m.*, a.id AS animal_id, l.name AS piquete_nome
                FROM medications m JOIN animals a ON a.uuid=m.animal_uuid
                LEFT JOIN lotes l ON l.id=m.lote_id
-               WHERE a.id=?
-               ORDER BY m.med_date DESC, m.id DESC""", (animal_id,)).fetchall()
+               WHERE a.id=?""" + so + " ORDER BY m.med_date DESC, m.id DESC", (animal_id, *p)).fetchall()
     return [dict(r) for r in rows]
 
 

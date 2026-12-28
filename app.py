@@ -3197,7 +3197,9 @@ def _render_tab_visao_geral(lotes):
 
 
 def _render_tab_novo_lote():
+    props = db.propriedades.listar()
     with st.form("f_lote",clear_on_submit=True):
+        prop = st.selectbox("🏞️ Propriedade *", props, format_func=lambda p: p["nome"]) if len(props) > 1 else None
         nl1,nl2=st.columns(2)
         with nl1:
             lid=st.text_input("ID do Lote *",placeholder="Ex: P06").strip().upper()
@@ -3212,7 +3214,7 @@ def _render_tab_novo_lote():
             elif db.get_lote(lid):
                 st.error(f"Lote {lid} já existe.")
             else:
-                db.add_lote(db.LoteData(lid, name, area, cap, notes_l))
+                db.add_lote(db.LoteData(lid, name, area, cap, notes_l, prop["id"] if prop else None))
                 st.success(f"✅ Lote {lid} criado!"); st.rerun()
 
 
@@ -5750,7 +5752,7 @@ def _cadastro_compra():
         if st.form_submit_button("✅ Cadastrar Animal",type="primary",use_container_width=True):
             errs=[]
             if not basico.aid:             errs.append("ID do animal é obrigatório.")
-            elif get_animal(basico.aid):errs.append(f"Animal **{basico.aid}** já existe.")
+            elif db.brinco_existe(basico.aid):errs.append(f"Animal **{basico.aid}** já existe.")
             if peso_data.entry_weight<=0:     errs.append("Peso de entrada deve ser > 0.")
             if age_err:             errs.append(age_err)
             if errs:
@@ -5800,6 +5802,8 @@ def _vinculo_opcoes() -> list[tuple]:
 
 def _admin_users():
     st.subheader("👥 Gestão de Usuários")
+    st.caption("O operador vê só os animais e piquetes da propriedade do seu vínculo. Com mais de uma "
+               "propriedade, operador sem uma não vê nada. O administrador vê todas.")
     users = db.get_all_users()
     vinculos = _vinculo_opcoes()
 
@@ -5808,7 +5812,9 @@ def _admin_users():
         "ID": u["id"], "Usuário": u["username"], "Nome": u["name"],
         "Papel": "Administrador" if u["role"]=="admin" else "Operador",
         "Organização": u.get("organizacao_nome") or "—",
-        "Propriedade": u.get("property_nome") or ("todas" if u.get("organizacao_id") else "—"),
+        "Propriedade": u.get("property_nome") or (
+            "⚠️ escolha uma" if u["role"] != "admin" and len(db.propriedades.listar()) > 1
+            else "todas" if u.get("organizacao_id") else "—"),
     } for u in users])
     st.dataframe(df_u, use_container_width=True, hide_index=True)
 
@@ -8558,6 +8564,7 @@ def main():
         """,
         unsafe_allow_html=True,
     )
+    db.escopo.definir(None)  # a thread pode ter sobrado com a propriedade de outra execução
     _init_cookies()          # instância nova a cada run (relê o cookie)
     _try_restore_session()
     if not st.session_state.authenticated:
@@ -8569,9 +8576,12 @@ def main():
         st.warning("Seu acesso mudou. Entre de novo.")
         page_login(); return
     st.session_state.user = user
+    db.escopo.definir(user)  # daqui em diante toda leitura é só da propriedade da pessoa
     # Controle de acesso: operador só acessa páginas permitidas
     if user["role"] != "admin" and st.session_state.page not in OPERATOR_PAGES:
         st.session_state.page = "campo"
+    if db.escopo.propriedade() == db.escopo.NENHUMA:
+        st.warning("Seu usuário não está vinculado a uma propriedade. Peça ao administrador.")
 
     _sidebar()
     {

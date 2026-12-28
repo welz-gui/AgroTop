@@ -9,6 +9,7 @@ from typing import Annotated, Any, Optional
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security.utils import get_authorization_scheme_param
 
 from backend_api.config import (
     ACCESS_TOKEN_EXPIRE_SECONDS,
@@ -17,6 +18,7 @@ from backend_api.config import (
     TOKEN_ISSUER,
     get_secret_key,
 )
+from repositories import escopo
 from repositories.conexao import _conn, clear_cache
 from services.seguranca import _hash, _is_legacy_hash, _verify_password
 
@@ -143,6 +145,19 @@ def revoke_refresh_token(token: str) -> None:
         )
 
 
+def claims_do_cabecalho(cabecalho: Optional[str]) -> Optional[dict[str, Any]]:
+    """As claims de um `Authorization: Bearer` válido; None se não houver. Quem recusa é
+    `get_current_user`: aqui é só para saber, antes dele, de que propriedade é a requisição."""
+    esquema, token = get_authorization_scheme_param(cabecalho)
+    if esquema.lower() != "bearer" or not token:
+        return None
+    try:
+        claims = jwt.decode(token, get_secret_key(), algorithms=[TOKEN_ALGORITHM], issuer=TOKEN_ISSUER)
+    except jwt.PyJWTError:
+        return None
+    return claims if claims.get("type") == "access" else None
+
+
 def get_current_user(
     credentials: Annotated[Optional[HTTPAuthorizationCredentials], Depends(bearer_scheme)],
 ) -> dict[str, Any]:
@@ -174,6 +189,11 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
+    if escopo.propriedade() == escopo.NENHUMA:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Seu usuário não está vinculado a uma propriedade. Peça ao administrador.",
+        )
     return claims
 
 

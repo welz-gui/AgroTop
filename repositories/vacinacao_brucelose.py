@@ -24,7 +24,7 @@ from services.vacinacao_brucelose import (
 )
 from services.zootecnia import get_age_months
 
-from . import eventos, evidencias
+from . import escopo, eventos, evidencias
 from .conexao import _conn, _writes
 from .revisao import motivo_obrigatorio
 from .sanidade import MedicationData, _cancelar_em, _inserir_aplicacao
@@ -126,7 +126,7 @@ def registrar(dados: NovaVacinacao) -> dict:
     avisos: list = []
     with _conn() as con:
         prop = con.execute("SELECT id, nome FROM properties WHERE id=?", (dados.property_id,)).fetchone()
-        if prop is None:
+        if prop is None or not escopo.ve(dados.property_id):
             raise VacinacaoInvalida("Propriedade não encontrada.")
         marcas = ",".join("?" for _ in ids)
         animais = {r["id"]: dict(r) for r in con.execute(
@@ -195,7 +195,7 @@ def registrar(dados: NovaVacinacao) -> dict:
 
 def _carregar(con, vacinacao_id: str) -> dict:
     v = con.execute("SELECT * FROM vacinacoes_brucelose WHERE id=?", (vacinacao_id,)).fetchone()
-    if v is None:
+    if v is None or not escopo.ve(v["property_id"]):
         raise VacinacaoNaoEncontrada("Vacinação não encontrada.")
     return dict(v)
 
@@ -294,19 +294,21 @@ def _com_situacao(rows) -> list[dict]:
 def listar(incluir_canceladas: bool = False) -> list[dict]:
     """Os atos de vacinação, do mais recente ao mais antigo, com a propriedade, o total de
     animais e a situação do prazo."""
-    sql = _SELECT_ATO
+    so, p = escopo.sql("v.property_id")
+    sql = _SELECT_ATO + " WHERE 1=1" + so
     if not incluir_canceladas:
-        sql += " WHERE v.cancelada_em IS NULL"
+        sql += " AND v.cancelada_em IS NULL"
     sql += " ORDER BY v.vacinado_em DESC, v.created_at DESC"
     with _conn() as con:
-        return _com_situacao(con.execute(sql).fetchall())
+        return _com_situacao(con.execute(sql, p).fetchall())
 
 
 def obter(vacinacao_id: str) -> dict:
     """Um ato (mesmo cancelado), com a propriedade, o total de animais e a situação do prazo.
     Levanta `VacinacaoNaoEncontrada`."""
+    so, p = escopo.sql("v.property_id")
     with _conn() as con:
-        rows = con.execute(_SELECT_ATO + " WHERE v.id=?", (vacinacao_id,)).fetchall()
+        rows = con.execute(_SELECT_ATO + " WHERE v.id=?" + so, (vacinacao_id, *p)).fetchall()
     if not rows:
         raise VacinacaoNaoEncontrada("Vacinação não encontrada.")
     return _com_situacao(rows)[0]
@@ -341,6 +343,10 @@ def atestados(vacinacao_id: str) -> list[dict]:
 
 def arquivo_do_atestado(vacinacao_id: str, evidencia_id: int) -> Optional[dict]:
     """Os bytes do atestado, só se ele pertence a este ato; senão `None`."""
+    try:
+        obter(vacinacao_id)          # ato de outra propriedade não entrega o arquivo
+    except VacinacaoNaoEncontrada:
+        return None
     return evidencias.conteudo(evidencia_id, ENTIDADE, vacinacao_id)
 
 

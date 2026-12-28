@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Optional
 
-from . import eventos
+from . import escopo, eventos
 from .conexao import _cache, _conn, _writes, transacao_unica
 from .revisao import (
     RegistroJaCancelado, RegistroNaoEncontrado, RevisaoNaoPermitida,
@@ -39,12 +39,13 @@ def _weighings_by_animal() -> dict:
     continua indexado pelo **brinco**: é o que a interface usa e o que os
     chamadores esperam. O `JOIN` faz essa tradução numa consulta só.
     """
+    so, p = escopo.sql("a.property_id")
     with _conn() as con:
         rows = con.execute(
             """SELECT w.*, a.id AS animal_id
                FROM weighings w JOIN animals a ON a.uuid=w.animal_uuid
-               WHERE w.cancelada_em IS NULL
-               ORDER BY w.weigh_date DESC, w.id DESC"""
+               WHERE w.cancelada_em IS NULL""" + so + """
+               ORDER BY w.weigh_date DESC, w.id DESC""", p
         ).fetchall()
     out: dict = {}
     for r in rows:
@@ -67,6 +68,7 @@ def get_weighings_batch(animal_ids: set[str]) -> dict[str, list[dict]]:
     animal_ids_list = list(animal_ids)
     batch_size = 900
 
+    so, p = escopo.sql("a.property_id")
     with _conn() as con:
         for i in range(0, len(animal_ids_list), batch_size):
             chunk = animal_ids_list[i:i + batch_size]
@@ -74,8 +76,8 @@ def get_weighings_batch(animal_ids: set[str]) -> dict[str, list[dict]]:
             rows = con.execute(
                 f"""SELECT w.*, a.id AS animal_id
                    FROM weighings w JOIN animals a ON a.uuid=w.animal_uuid
-                   WHERE a.id IN ({placeholders}) AND w.cancelada_em IS NULL
-                   ORDER BY w.weigh_date DESC, w.id DESC""", tuple(chunk)
+                   WHERE a.id IN ({placeholders}) AND w.cancelada_em IS NULL{so}
+                   ORDER BY w.weigh_date DESC, w.id DESC""", (*chunk, *p)
             ).fetchall()
 
             for r in rows:
@@ -93,10 +95,11 @@ def add_weighing(data: WeighingCreate) -> bool:
     mobile pode entregar uma pesagem de dias atrás depois de uma mais nova
     (ADR 0006, D2). Mesma data conta como mais nova, como sempre foi.
     """
+    so, p = escopo.sql("property_id")
     with _conn() as con:
         # Busca lote e uuid na mesma consulta (ADR 0004 etapa B1.4).
         a = con.execute(
-            "SELECT lote_id, uuid, entry_date FROM animals WHERE id=?", (data.animal_id,)
+            "SELECT lote_id, uuid, entry_date FROM animals WHERE id=?" + so, (data.animal_id, *p)
         ).fetchone()
         if a is None:
             raise ValueError(f"Animal {data.animal_id} não encontrado.")
@@ -172,11 +175,12 @@ def _inserir_pesagem(con, animal_uuid: str, lote_id, data: WeighingCreate, *,
 def get_weighing_history(animal_id: str) -> list[dict]:
     """Todas as pesagens do animal, vigentes e canceladas (sem cache): é o histórico que a
     ficha mostra para a correção ficar visível ao lado do original."""
+    so, p = escopo.sql("a.property_id")
     with _conn() as con:
         rows = con.execute(
             """SELECT w.*, a.id AS animal_id
                FROM weighings w JOIN animals a ON a.uuid=w.animal_uuid
-               WHERE a.id=? ORDER BY w.weigh_date DESC, w.id DESC""", (animal_id,)).fetchall()
+               WHERE a.id=?""" + so + " ORDER BY w.weigh_date DESC, w.id DESC", (animal_id, *p)).fetchall()
     return [dict(r) for r in rows]
 
 

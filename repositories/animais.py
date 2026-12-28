@@ -11,7 +11,7 @@ from datetime import date, timedelta
 from dataclasses import dataclass
 from typing import Optional
 
-from . import eventos
+from . import escopo, eventos
 from .conexao import _cache, _conn, _writes
 from .revisao import (
     AnimalForaDoRebanho, RegistroJaCancelado, RegistroNaoEncontrado, RevisaoNaoPermitida,
@@ -114,7 +114,8 @@ def uuid_de(con, animal_id: str) -> str | None:
     """
     if not animal_id:
         return None
-    row = con.execute("SELECT uuid FROM animals WHERE id=?", (animal_id,)).fetchone()
+    so, p = escopo.sql("property_id")
+    row = con.execute("SELECT uuid FROM animals WHERE id=?" + so, (animal_id, *p)).fetchone()
     return row["uuid"] if row else None
 
 
@@ -128,16 +129,18 @@ def novo_uuid() -> str:
 
 
 def get_all_animal_ids(status: str = "ativo") -> set[str]:
-    sql = "SELECT id FROM animals WHERE status=?"
+    so, p = escopo.sql("property_id")
     with _conn() as con:
-        return {r["id"] for r in con.execute(sql, (status,)).fetchall()}
+        return {r["id"] for r in con.execute(
+            "SELECT id FROM animals WHERE status=?" + so, (status, *p)).fetchall()}
 
 @_cache
 def get_total_gain_kg(status: Optional[str] = "ativo",
                       lote_id: Optional[str] = None,
                       breed: Optional[str] = None) -> float:
-    sql = "SELECT SUM(current_weight - entry_weight) FROM animals WHERE 1=1"
-    args = []
+    so, p = escopo.sql("property_id")
+    sql = "SELECT SUM(current_weight - entry_weight) FROM animals WHERE 1=1" + so
+    args = list(p)
     if status:
         sql += " AND status=?"
         args.append(status)
@@ -156,8 +159,9 @@ def get_all_animals(status: Optional[str] = "ativo",
                     lote_id: Optional[str] = None,
                     breed: Optional[str] = None,
                     id_contains: Optional[str] = None) -> list[dict]:
-    sql  = "SELECT a.*, f.name as fornecedor_name FROM animals a LEFT JOIN fornecedores f ON f.id=a.fornecedor_id WHERE 1=1"
-    args: list = []
+    so, p = escopo.sql("a.property_id")
+    sql  = "SELECT a.*, f.name as fornecedor_name FROM animals a LEFT JOIN fornecedores f ON f.id=a.fornecedor_id WHERE 1=1" + so
+    args: list = list(p)
     if status:
         sql += " AND a.status=?"; args.append(status)
     if lote_id:
@@ -174,8 +178,9 @@ def get_all_animals(status: Optional[str] = "ativo",
 def count_animals(status: Optional[str] = "ativo",
                   lote_id: Optional[str] = None,
                   breed: Optional[str] = None) -> int:
-    sql  = "SELECT COUNT(*) FROM animals a WHERE 1=1"
-    args: list = []
+    so, p = escopo.sql("a.property_id")
+    sql  = "SELECT COUNT(*) FROM animals a WHERE 1=1" + so
+    args: list = list(p)
     if status:
         sql += " AND a.status=?"; args.append(status)
     if lote_id:
@@ -204,15 +209,22 @@ def lote_na_data(con, animal_uuid: str, data: str) -> Optional[str]:
     return r["lote_id"] if r else None
 
 
+def brinco_existe(animal_id: str) -> bool:
+    """Se o número já está em uso, em QUALQUER propriedade: o brinco é único no banco todo."""
+    with _conn() as con:
+        return con.execute("SELECT 1 FROM animals WHERE id=?", (animal_id,)).fetchone() is not None
+
+
 def get_animal(animal_id: str) -> Optional[dict]:
+    so, p = escopo.sql("a.property_id")
     with _conn() as con:
         row = con.execute(
             """SELECT a.*, f.name as fornecedor_name, l.name as lote_name
                FROM animals a
                LEFT JOIN fornecedores f ON f.id=a.fornecedor_id
                LEFT JOIN lotes l ON l.id=a.lote_id
-               WHERE a.id=?""",
-            (animal_id,),
+               WHERE a.id=?""" + so,
+            (animal_id, *p),
         ).fetchone()
     return dict(row) if row else None
 
@@ -224,6 +236,13 @@ def add_animal(data: AnimalData) -> None:
         # ADR 0004 · B4: o animal nasce numa propriedade (§3.4). Sem escolha
         # explícita, herda a do piquete; sem piquete, a propriedade padrão.
         # É o que permite a B4.3 exigir a coluna depois.
+        propria = escopo.propriedade()
+        if propria is not None:      # operador cadastra só na própria propriedade
+            if data.lote_id and not _lote_visivel(con, data.lote_id):
+                raise escopo.ForaDoEscopo()
+            if propria == escopo.NENHUMA:
+                raise escopo.ForaDoEscopo()
+            data.property_id = propria
         if data.property_id is None and data.lote_id:
             r = con.execute(
                 "SELECT property_id FROM lotes WHERE id=?", (data.lote_id,)).fetchone()
@@ -271,6 +290,14 @@ def add_animal(data: AnimalData) -> None:
                              observacoes=f"brinco {data.animal_id}")
 
 
+def _lote_visivel(con, lote_id: str) -> bool:
+    """Operador só move para (e cadastra em) piquete da própria propriedade."""
+    if escopo.propriedade() is None:
+        return True
+    so, p = escopo.sql("property_id")
+    return con.execute("SELECT 1 FROM lotes WHERE id=?" + so, (lote_id, *p)).fetchone() is not None
+
+
 def _mover_animal_em(con, animal_id, params: MovementParams, *, corrige_id: Optional[int] = None,
                      evento_anterior_id: Optional[int] = None, versao: int = 1,
                      justificativa: str = "") -> int:
@@ -279,9 +306,12 @@ def _mover_animal_em(con, animal_id, params: MovementParams, *, corrige_id: Opti
     uma conexão por animal (R8: mesma regra, um lugar só). Devolve o id da movimentação.
 
     `corrige_id`/`evento_anterior_id`/`versao`/`justificativa` só vêm de uma correção."""
-    row = con.execute("SELECT lote_id, uuid FROM animals WHERE id=?", (animal_id,)).fetchone()
+    so, p = escopo.sql("property_id")
+    row = con.execute("SELECT lote_id, uuid FROM animals WHERE id=?" + so, (animal_id, *p)).fetchone()
     if row is None:
         raise ValueError(f"Animal {animal_id} não encontrado.")
+    if not _lote_visivel(con, params.to_lote_id):
+        raise escopo.ForaDoEscopo()
     recusar_depois_da_saida(con, row["uuid"], params.movement_date)
     from_lote = row["lote_id"]
     _confere_origem(params, {animal_id: from_lote})
@@ -338,6 +368,9 @@ def move_animals_bulk(animal_ids: list, params: MovementParams) -> dict:
     animal_data = {}
     from_lotes = set()
     with _conn() as con:
+        if not _lote_visivel(con, params.to_lote_id):
+            raise escopo.ForaDoEscopo()
+        so, p = escopo.sql("property_id")
         # Get destination property
         destino = con.execute("SELECT property_id FROM lotes WHERE id=?", (params.to_lote_id,)).fetchone()
         to_property_id = destino["property_id"] if destino else None
@@ -346,7 +379,8 @@ def move_animals_bulk(animal_ids: list, params: MovementParams) -> dict:
         for i in range(0, len(animal_ids), chunk_size):
             chunk = animal_ids[i:i + chunk_size]
             placeholders = ",".join(["?"] * len(chunk))
-            rows = con.execute(f"SELECT id, uuid, lote_id FROM animals WHERE id IN ({placeholders})", chunk).fetchall()
+            rows = con.execute(f"SELECT id, uuid, lote_id FROM animals WHERE id IN ({placeholders})" + so,
+                               (*chunk, *p)).fetchall()
             for row in rows:
                 animal_data[row["id"]] = {"lote_id": row["lote_id"], "uuid": row["uuid"]}
 
@@ -416,15 +450,16 @@ def get_movements(animal_id: str, limit: Optional[int] = None, *,
                   incluir_canceladas: bool = False) -> list[dict]:
     """Movimentações do animal. Por padrão só as vigentes; a ficha pede as canceladas também
     para mostrar a correção ao lado do original."""
+    so, p = escopo.sql("a.property_id")
     with _conn() as con:
         sql = """SELECT m.*, l1.name as from_name, l2.name as to_name
                FROM animal_movements m
                LEFT JOIN lotes l1 ON l1.id=m.from_lote_id
                LEFT JOIN lotes l2 ON l2.id=m.to_lote_id
                JOIN animals a ON a.uuid=m.animal_uuid
-               WHERE a.id=?""" + ("" if incluir_canceladas else " AND m.cancelada_em IS NULL") + """
+               WHERE a.id=?""" + so + ("" if incluir_canceladas else " AND m.cancelada_em IS NULL") + """
                ORDER BY m.movement_date DESC"""
-        args = [animal_id]
+        args = [animal_id, *p]
         if limit is not None:
             sql += " LIMIT ?"
             args.append(limit)

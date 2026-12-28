@@ -91,6 +91,7 @@ from services.previsao_estoque_adaptador import consumo_diario_planejado  # noqa
 # As consultas migraram para repositories/<agregado>.py. Reexportadas aqui para
 # `app.py` e os testes seguirem funcionando durante a transição. Código novo deve
 # importar do repositório diretamente. **Não adicione consulta nova aqui.**
+from repositories import escopo as escopo  # noqa: F401
 from repositories import identificadores as identificadores  # noqa: F401
 from repositories import eventos as eventos  # noqa: F401
 from repositories import propriedades as propriedades  # noqa: F401
@@ -106,7 +107,7 @@ from repositories.animais import uuid_de  # noqa: F401
 from repositories.animais import (  # noqa: F401
     get_all_animals, get_all_animal_ids, count_animals, get_total_gain_kg, add_animal, move_animal, move_animals_bulk, get_movements,
     movimentacao_revisavel, cancelar_movimentacao, corrigir_movimentacao, get_last_movements_bulk,
-    _seed_animals, AnimalData, MovementParams,
+    _seed_animals, AnimalData, MovementParams, brinco_existe,
 )
 from repositories.pesagens import (
     calculate_gmd_bulk,  # noqa: F401
@@ -1875,6 +1876,7 @@ WEIGH_METHODS = {
 
 @_cache
 def get_all_lotes() -> list[dict]:
+    so, p = escopo.sql("l.property_id")
     with _conn() as con:
         rows = con.execute(
             """SELECT l.*,
@@ -1882,7 +1884,8 @@ def get_all_lotes() -> list[dict]:
                       SUM(a.current_weight) / 450.0 as total_ua
                FROM lotes l
                LEFT JOIN animals a ON a.lote_id=l.id AND a.status='ativo'
-               GROUP BY l.id ORDER BY l.id""",
+               WHERE 1=1""" + so + """
+               GROUP BY l.id ORDER BY l.id""", p
         ).fetchall()
     out = []
     for r in rows:
@@ -1915,8 +1918,9 @@ def get_lotes_resumo() -> list[dict]:
 
 
 def get_lote(lote_id: str) -> Optional[dict]:
+    so, p = escopo.sql("property_id")
     with _conn() as con:
-        row = con.execute("SELECT * FROM lotes WHERE id=?", (lote_id,)).fetchone()
+        row = con.execute("SELECT * FROM lotes WHERE id=?" + so, (lote_id, *p)).fetchone()
     return dict(row) if row else None
 
 
@@ -2263,6 +2267,8 @@ def get_feeding_plans(lote_id: Optional[str] = None,
            "LEFT JOIN lotes l ON l.id=p.lote_id "
            "LEFT JOIN insumos i ON i.id=p.insumo_id WHERE 1=1")
     args: list = []
+    so, p = escopo.sql("l.property_id")
+    sql += so; args += p
     if active_only:
         sql += " AND p.active=1"
     if lote_id:
@@ -2968,6 +2974,8 @@ def set_terminacao_cenarios(cenarios: list[dict]) -> None:
 @_writes
 def add_rain(read_date: str, rain_mm: float, lote_id: Optional[str] = None,
              operator: str = "", notes: str = "") -> None:
+    if lote_id and escopo.propriedade() is not None and get_lote(lote_id) is None:
+        raise escopo.ForaDoEscopo()
     with _conn() as con:
         con.execute(
             "INSERT INTO pluviometria (read_date,rain_mm,lote_id,operator,notes) VALUES(?,?,?,?,?)",
@@ -2980,6 +2988,8 @@ def get_rain(start_date: Optional[str] = None, end_date: Optional[str] = None,
     sql = ("SELECT p.*, l.name AS lote_name FROM pluviometria p "
            "LEFT JOIN lotes l ON l.id=p.lote_id WHERE 1=1")
     args: list = []
+    if escopo.propriedade() is not None:      # leitura sem piquete vale para as duas
+        sql += " AND (p.lote_id IS NULL OR l.property_id=?)"; args.append(escopo.propriedade())
     if start_date:
         sql += " AND p.read_date >= ?"; args.append(start_date)
     if end_date:
@@ -3050,31 +3060,35 @@ def add_photo(animal_id: str, image_bytes: bytes,
 
 def get_photos(animal_id: str) -> list[dict]:
     """Metadados das fotos (sem os bytes da imagem)."""
+    so, p = escopo.sql("a.property_id")
     with _conn() as con:
         rows = con.execute(
             "SELECT p.id,p.taken_date,p.operator,p.mime FROM animal_photos p "
             "JOIN animals a ON a.uuid=p.animal_uuid "
-            "WHERE a.id=? ORDER BY p.taken_date DESC, p.id DESC",
-            (animal_id,),
+            "WHERE a.id=?" + so + " ORDER BY p.taken_date DESC, p.id DESC",
+            (animal_id, *p),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
 def get_photo_image(photo_id: int):
+    so, p = escopo.sql("a.property_id")
     with _conn() as con:
-        row = con.execute("SELECT image, mime FROM animal_photos WHERE id=?",
-                          (photo_id,)).fetchone()
+        row = con.execute("SELECT p.image, p.mime FROM animal_photos p "
+                          "JOIN animals a ON a.uuid=p.animal_uuid WHERE p.id=?" + so,
+                          (photo_id, *p)).fetchone()
     if not row:
         return None
     return bytes(row["image"]), row["mime"]
 
 
 def get_latest_photo(animal_id: str):
+    so, p = escopo.sql("a.property_id")
     with _conn() as con:
         row = con.execute(
             "SELECT p.image, p.mime FROM animal_photos p "
-            "JOIN animals a ON a.uuid=p.animal_uuid WHERE a.id=? "
-            "ORDER BY p.taken_date DESC, p.id DESC LIMIT 1", (animal_id,)
+            "JOIN animals a ON a.uuid=p.animal_uuid WHERE a.id=?" + so +
+            " ORDER BY p.taken_date DESC, p.id DESC LIMIT 1", (animal_id, *p)
         ).fetchone()
     if not row:
         return None

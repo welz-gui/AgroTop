@@ -18,7 +18,7 @@ from typing import Optional
 
 from services.genealogia import validar_vinculo
 
-from . import eventos
+from . import escopo, eventos
 from .animais import novo_uuid
 from .conexao import _cache, _conn, _writes
 
@@ -113,6 +113,17 @@ def _validar_registro_parto(dados: RegistroParto) -> tuple[Optional[dict], list[
 
 def _gravar_parto_e_crias(con, dados: RegistroParto, parto_id: str) -> list[str]:
     propriedade_id = dados.propriedade_id
+    propria = escopo.propriedade()
+    if propria is not None:      # operador registra parto só na própria propriedade
+        so, p = escopo.sql("property_id")
+        lotes = {c.get("lote_id") for c in dados.crias} - {None, ""}
+        if ((propriedade_id is not None and not escopo.ve(propriedade_id)) or propria == escopo.NENHUMA
+                or any(con.execute("SELECT 1 FROM lotes WHERE id=?" + so, (l, *p)).fetchone() is None
+                       for l in lotes)
+                or (dados.mae_uuid and con.execute(
+                    "SELECT 1 FROM animals WHERE uuid=?" + so, (dados.mae_uuid, *p)).fetchone() is None)):
+            raise escopo.ForaDoEscopo()
+        propriedade_id = propria
     if propriedade_id is None:
         r = con.execute(
             "SELECT id FROM properties ORDER BY created_at LIMIT 1").fetchone()
