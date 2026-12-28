@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import 'api_client.dart';
+import 'copy.dart';
 
 class QueueItem {
   const QueueItem({
@@ -287,6 +288,10 @@ class OfflineQueue {
 
   final OfflineQueueStorage _storage;
   bool _isSyncing = false;
+
+  /// Chaves que uma tela está enviando agora: a sincronização não as manda em paralelo. Vive só na
+  /// memória, então um app reaberto reenvia tudo o que ficou gravado.
+  final Set<String> _emEnvio = {};
   static const _uuid = Uuid();
 
   Future<String> enqueueWeighing({
@@ -442,6 +447,59 @@ class OfflineQueue {
 
   Future<void> clear() => _storage.clear();
 
+  /// Grava o registro ANTES de enviar e só o tira da fila com a resposta do servidor: se o app for
+  /// fechado no meio do envio, ele sai na próxima sincronização, com a mesma chave (o servidor não
+  /// grava em dobro).
+  ///
+  /// Devolve true com o envio confirmado e false quando o registro ficou na fila (sem rede ou
+  /// servidor tropeçando). Recusa de negócio tira da fila e sobe o erro. Com a sessão vencida (401)
+  /// o erro sobe, para a tela pedir login, e o registro fica guardado.
+  Future<bool> enviarGuardando(
+    String chave, {
+    required Future<Object?> Function() guardar,
+    required Future<void> Function() enviar,
+  }) async {
+    _emEnvio.add(chave);
+    try {
+      var guardado = true;
+      try {
+        await guardar();
+      } catch (_) {
+        guardado = false; // o banco local falhou: ainda dá para enviar, só sem rede de segurança
+      }
+      try {
+        await enviar();
+      } on ApiException catch (e) {
+        if (!e.reenviavel) {
+          await _remover(chave);
+          rethrow;
+        }
+        if (!guardado) rethrow;
+        if (e.statusCode == 401) {
+          throw const ApiException(kSessaoVencidaGuardado, statusCode: 401);
+        }
+        return false;
+      } catch (_) {
+        if (!guardado) rethrow;
+        return false;
+      }
+      await _remover(chave);
+      return true;
+    } finally {
+      _emEnvio.remove(chave);
+    }
+  }
+
+  Future<void> _remover(String chave) async {
+    try {
+      for (final item in await _storage.getAll()) {
+        if (item.clientUuid == chave) await _storage.delete(item.id!);
+      }
+    } catch (_) {
+      // Ficou na fila: o reenvio com a mesma chave recebe a resposta que o servidor já guardou.
+    }
+  }
+
   Future<SyncReport> sync(ApiClient api) async {
     if (_isSyncing) {
       return const SyncReport(
@@ -452,7 +510,9 @@ class OfflineQueue {
     }
     _isSyncing = true;
     try {
-      final items = await getPendingItems();
+      final items = (await getPendingItems())
+          .where((item) => !_emEnvio.contains(item.clientUuid))
+          .toList(growable: false);
       final sincronizados = <SyncItemSuccess>[];
       final pendentes = <SyncItemPending>[];
       final rejeitados = <SyncItemRejected>[];

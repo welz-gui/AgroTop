@@ -222,49 +222,18 @@ class _MedicationPageState extends State<MedicationPage> {
     // A mesma chave vai na tentativa pela rede e, se ela falhar, na fila: se a tentativa tinha
     // chegado e só a resposta se perdeu, o reenvio não grava a aplicação em dobro.
     final chave = _uuid.v4();
-    Future<void> guardarNaFila() async {
-      await _offlineQueue.enqueueMedication(
-        animalId: widget.animalId,
-        medicamento: medVal,
-        dose: doseVal,
-        unidade: unidadeVal,
-        via: viaVal,
-        carenciaDias: carenciaVal,
-        data: dataVal,
-        protocoloId: protoVal,
-        notas: notasVal,
-        principioAtivo: principioVal,
-        lote: loteVal,
-        validade: validadeVal,
-        clientUuid: chave,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(kOfflineEnfileirado)),
-        );
-        Navigator.of(context).pop<String?>('');
-      }
+    void mostrarGuardado() {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(kOfflineEnfileirado)));
+      Navigator.of(context).pop<String?>('');
     }
 
     try {
       final original = widget.corrigir;
-      final carenciaAte = original == null
-          ? await widget.api.registerMedication(
-              widget.animalId,
-              medicamento: medVal,
-              dose: doseVal,
-              unidade: unidadeVal,
-              via: viaVal,
-              carenciaDias: carenciaVal,
-              data: dataVal,
-              protocoloId: protoVal,
-              notas: notasVal,
-              idempotencyKey: chave,
-              principioAtivo: principioVal,
-              lote: loteVal,
-              validade: validadeVal,
-            )
-          : await widget.api.correctMedication(
+      if (original != null) {
+        final carenciaAte = await widget.api.correctMedication(
               widget.animalId,
               original.id!,
               medicamento: medVal,
@@ -281,16 +250,49 @@ class _MedicationPageState extends State<MedicationPage> {
               lote: loteVal,
               validade: validadeVal,
             );
-      if (mounted) Navigator.of(context).pop<String?>(carenciaAte ?? '');
-    } on ApiException catch (error) {
-      // Servidor com problema (5xx, 429, 408): o registro novo não se perde, vai para a fila. A
-      // correção de uma aplicação existente não é enfileirada (precisa do servidor): mostra o erro.
-      if (widget.corrigir == null && error.servidorTropecou) {
-        await guardarNaFila();
+        if (mounted) Navigator.of(context).pop<String?>(carenciaAte ?? '');
         return;
       }
+      String? carenciaAte;
+      final enviado = await _offlineQueue.enviarGuardando(
+        chave,
+        guardar: () => _offlineQueue.enqueueMedication(
+          animalId: widget.animalId,
+          medicamento: medVal,
+          dose: doseVal,
+          unidade: unidadeVal,
+          via: viaVal,
+          carenciaDias: carenciaVal,
+          data: dataVal,
+          protocoloId: protoVal,
+          notas: notasVal,
+          principioAtivo: principioVal,
+          lote: loteVal,
+          validade: validadeVal,
+          clientUuid: chave,
+        ),
+        enviar: () async => carenciaAte = await widget.api.registerMedication(
+          widget.animalId,
+          medicamento: medVal,
+          dose: doseVal,
+          unidade: unidadeVal,
+          via: viaVal,
+          carenciaDias: carenciaVal,
+          data: dataVal,
+          protocoloId: protoVal,
+          notas: notasVal,
+          idempotencyKey: chave,
+          principioAtivo: principioVal,
+          lote: loteVal,
+          validade: validadeVal,
+        ),
+      );
+      if (!enviado) return mostrarGuardado();
+      if (mounted) Navigator.of(context).pop<String?>(carenciaAte ?? '');
+    } on ApiException catch (error) {
       if (!mounted) return;
       if (error.statusCode == 401) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
         Navigator.of(context).popUntil((route) => route.isFirst);
         widget.onUnauthorized();
       } else {
@@ -298,11 +300,8 @@ class _MedicationPageState extends State<MedicationPage> {
         setState(() => _error = error.message);
       }
     } catch (_) {
-      if (widget.corrigir != null) {
-        if (mounted) setState(() => _error = kCorrecaoSemConexao);
-        return;
-      }
-      await guardarNaFila();
+      // Sem rede E sem banco local: o que foi digitado continua na tela.
+      if (mounted) setState(() => _error = widget.corrigir != null ? kCorrecaoSemConexao : kNaoGuardado);
     } finally {
       if (mounted) setState(() => _saving = false);
     }

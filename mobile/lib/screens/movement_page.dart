@@ -158,51 +158,51 @@ class _MovementPageState extends State<MovementPage> {
     // A mesma chave vai na tentativa pela rede e, se ela falhar, na fila: se a tentativa tinha
     // chegado e só a resposta se perdeu, o reenvio não repete a movimentação.
     final chave = const Uuid().v4();
-    Future<void> guardarNaFila() async {
-      await _offlineQueue.enqueueMovement(
-        animalIds: widget.animalIds,
-        toLoteId: toLote,
-        movementDate: dateVal,
-        notes: notesVal,
-        loteOrigemEsperado: widget.loteOrigemEsperado,
-        origensEsperadas: widget.origensEsperadas,
-        clientUuid: chave,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(kOfflineEnfileirado)),
-        );
-        Navigator.of(context).pop(true);
-      }
+    late MovementResult result;
+    void mostrarGuardado() {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(kOfflineEnfileirado)));
+      Navigator.of(context).pop(true);
     }
 
     try {
-      final result = await widget.api.moveAnimals(
-        animalIds: widget.animalIds,
-        toLoteId: toLote,
-        movementDate: dateVal,
-        notes: notesVal,
-        idempotencyKey: chave,
-        loteOrigemEsperado: widget.loteOrigemEsperado,
-        origensEsperadas: widget.origensEsperadas,
+      final enviado = await _offlineQueue.enviarGuardando(
+        chave,
+        guardar: () => _offlineQueue.enqueueMovement(
+          animalIds: widget.animalIds,
+          toLoteId: toLote,
+          movementDate: dateVal,
+          notes: notesVal,
+          loteOrigemEsperado: widget.loteOrigemEsperado,
+          origensEsperadas: widget.origensEsperadas,
+          clientUuid: chave,
+        ),
+        enviar: () async => result = await widget.api.moveAnimals(
+          animalIds: widget.animalIds,
+          toLoteId: toLote,
+          movementDate: dateVal,
+          notes: notesVal,
+          idempotencyKey: chave,
+          loteOrigemEsperado: widget.loteOrigemEsperado,
+          origensEsperadas: widget.origensEsperadas,
+        ),
       );
+      if (!enviado) return mostrarGuardado();
       if (mounted) setState(() => _result = result);
     } on ApiException catch (error) {
-      // Servidor com problema (5xx, 429, 408): a movimentação não se perde, vai para a fila.
-      // O 409 de conflito de verdade (origem divergente) segue aparecendo na tela.
-      if (error.servidorTropecou) {
-        await guardarNaFila();
-        return;
-      }
       if (!mounted) return;
       if (error.statusCode == 401) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
         Navigator.of(context).popUntil((route) => route.isFirst);
         widget.onUnauthorized();
       } else {
         setState(() => _error = error.message);
       }
     } catch (_) {
-      await guardarNaFila();
+      // Sem rede E sem banco local: o que foi digitado continua na tela.
+      if (mounted) setState(() => _error = kNaoGuardado);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
