@@ -793,10 +793,11 @@ def upload_animal_photo(
             add_photo(
                 animal_id=animal_id,
                 image_bytes=content,
-                mime=mime,
                 taken_date=data.taken_date,
                 operator=operator,
             )
+        except TipoNaoAceito as exc:
+            raise _erro_da_evidencia(exc)
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
