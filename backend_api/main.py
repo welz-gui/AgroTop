@@ -20,7 +20,7 @@ import psycopg2.errors
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from slowapi.util import get_remote_address
@@ -29,6 +29,7 @@ from backend_api.auth import (
     authenticate_user,
     create_access_token,
     create_refresh_token,
+    exigir_admin,
     get_current_user,
     revoke_refresh_token,
     verify_refresh_token,
@@ -137,6 +138,7 @@ from repositories.pesagens import (
     get_weighings_batch,
 )
 from repositories import vacinacao_brucelose
+from services.seguranca import ip_do_cliente
 from repositories.revisao import RegistroJaCancelado, RegistroNaoEncontrado, RevisaoNaoPermitida
 from repositories.sanidade import (
     AplicacaoJaCancelada,
@@ -175,7 +177,14 @@ MAX_PHOTO_SIZE = 5 * 1024 * 1024  # 5 MB
 ALLOWED_PHOTO_MIMES = {"image/jpeg", "image/png", "image/jpg"}
 MAX_CSV_SIZE = 1 * 1024 * 1024  # 1 MB
 
-limiter = Limiter(key_func=get_remote_address)
+
+def _ip_da_requisicao(request: Request) -> str:
+    """Atrás do Cloud Run a conexão vem sempre do proxy: pelo endereço dela, o limite de login seria
+    um só para todo mundo."""
+    return ip_do_cliente(",".join(request.headers.getlist("X-Forwarded-For")), get_remote_address(request))
+
+
+limiter = Limiter(key_func=_ip_da_requisicao)
 
 # Aparelho que envia a escrita: o UUID aleatório que o app gera na instalação (`X-Device-Id`). Fora
 # deste formato o valor é ignorado e a escrita segue, sem aparelho: ele vai para o banco e para a trilha.
@@ -202,7 +211,14 @@ app = FastAPI(
     dependencies=[Depends(_contexto_da_requisicao)],
 )
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+@app.exception_handler(RateLimitExceeded)
+async def _tentativas_demais(_request: Request, _exc: RateLimitExceeded) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        content={"detail": "Muitas tentativas. Aguarde alguns minutos."})
+
+
 app.add_middleware(SlowAPIMiddleware)
 
 
@@ -249,7 +265,7 @@ def health_db(request: Request) -> dict[str, str]:
 
 @app.get("/dashboard/resumo", response_model=DashboardResumoOutput)
 def dashboard_resumo(
-    _user: Annotated[dict[str, Any], Depends(get_current_user)],
+    _user: Annotated[dict[str, Any], Depends(exigir_admin)],
 ) -> dict[str, Any]:
     stats = get_rebanho_stats()
     alertas = get_alert_animals()
@@ -285,7 +301,7 @@ def dashboard_resumo(
 
 @app.get("/alertas", response_model=AlertasOutput)
 def list_alertas(
-    _user: Annotated[dict[str, Any], Depends(get_current_user)],
+    _user: Annotated[dict[str, Any], Depends(exigir_admin)],
 ) -> dict[str, list[dict[str, Any]]]:
     """Expõe os alertas operacionais já calculados para o app web."""
     alertas = get_alert_animals()
@@ -635,7 +651,7 @@ def list_lotes(
 )
 def create_lote(
     data: CriarLoteInput,
-    _user: Annotated[dict[str, Any], Depends(get_current_user)],
+    _user: Annotated[dict[str, Any], Depends(exigir_admin)],
 ) -> dict[str, Any]:
     """Cria um novo piquete/lote."""
     if get_lote(data.id) is not None:
@@ -669,7 +685,7 @@ def create_lote(
 def salvar_perimetro_lote(
     lote_id: str,
     data: SalvarPerimetroInput,
-    _user: Annotated[dict[str, Any], Depends(get_current_user)],
+    _user: Annotated[dict[str, Any], Depends(exigir_admin)],
 ) -> dict[str, Any]:
     """Valida e grava o perímetro informado pelo cliente em EPSG:4326."""
     if get_lote(lote_id) is None:
@@ -1069,7 +1085,7 @@ def cancelar_pesagem_api(
     animal_id: str,
     pesagem_id: int,
     data: CancelarRegistroInput,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
+    user: Annotated[dict[str, Any], Depends(exigir_admin)],
     response: Response,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -1093,7 +1109,7 @@ def corrigir_pesagem_api(
     animal_id: str,
     pesagem_id: int,
     data: CorrigirPesagemInput,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
+    user: Annotated[dict[str, Any], Depends(exigir_admin)],
     response: Response,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -1145,7 +1161,7 @@ def cancelar_movimentacao_api(
     animal_id: str,
     movimentacao_id: int,
     data: CancelarRegistroInput,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
+    user: Annotated[dict[str, Any], Depends(exigir_admin)],
     response: Response,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -1170,7 +1186,7 @@ def corrigir_movimentacao_api(
     animal_id: str,
     movimentacao_id: int,
     data: CorrigirMovimentacaoInput,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
+    user: Annotated[dict[str, Any], Depends(exigir_admin)],
     response: Response,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -1200,7 +1216,7 @@ def cancelar_aplicacao(
     animal_id: str,
     aplicacao_id: int,
     data: CancelarAplicacaoInput,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
+    user: Annotated[dict[str, Any], Depends(exigir_admin)],
     response: Response,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -1229,7 +1245,7 @@ def corrigir_aplicacao(
     animal_id: str,
     aplicacao_id: int,
     data: CorrigirAplicacaoInput,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
+    user: Annotated[dict[str, Any], Depends(exigir_admin)],
     response: Response,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -1398,7 +1414,7 @@ def get_vacinacao_brucelose(
 def confirmar_vacinacao_sda(
     vacinacao_id: str,
     data: ConfirmarRegistroSdaInput,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
+    user: Annotated[dict[str, Any], Depends(exigir_admin)],
     response: Response,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -1422,7 +1438,7 @@ def confirmar_vacinacao_sda(
 def excecao_vacinacao_sda(
     vacinacao_id: str,
     data: ExcecaoSdaInput,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
+    user: Annotated[dict[str, Any], Depends(exigir_admin)],
     response: Response,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -1445,7 +1461,7 @@ def excecao_vacinacao_sda(
 def cancelar_vacinacao_brucelose(
     vacinacao_id: str,
     data: CancelarRegistroInput,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
+    user: Annotated[dict[str, Any], Depends(exigir_admin)],
     response: Response,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
@@ -1608,7 +1624,7 @@ def change_dispositivo_status(
     tags=["Alertas"],
 )
 def get_recomendacoes(
-    _user: Annotated[dict[str, Any], Depends(get_current_user)],
+    _user: Annotated[dict[str, Any], Depends(exigir_admin)],
 ) -> list[dict[str, Any]]:
     """Exponibiliza as recomendações avaliadas pelo motor de regras."""
     contexto = contexto_recomendacoes()
@@ -1648,7 +1664,7 @@ def get_estoque_previsao(
     tags=["Relatórios"],
 )
 def get_relatorio_inventario(
-    _user: Annotated[dict[str, Any], Depends(get_current_user)],
+    _user: Annotated[dict[str, Any], Depends(exigir_admin)],
 ) -> list[dict[str, Any]]:
     """Retorna inventário com dados zootécnicos e regulatórios."""
     animals = get_all_animals(status=None)
@@ -1714,7 +1730,7 @@ def get_relatorio_inventario(
     tags=["Relatórios"],
 )
 def get_relatorio_pesagens(
-    _user: Annotated[dict[str, Any], Depends(get_current_user)],
+    _user: Annotated[dict[str, Any], Depends(exigir_admin)],
 ) -> list[dict[str, Any]]:
     """Retorna o histórico de pesagens ordenado por data."""
     raw = get_all_weighings()

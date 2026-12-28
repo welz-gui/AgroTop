@@ -175,3 +175,15 @@ def get_current_user(
         ) from exc
 
     return claims
+
+
+def exigir_admin(
+    user: Annotated[dict[str, Any], Depends(get_current_user)],
+) -> dict[str, Any]:
+    """Dependency das rotas de escritório. O operador fica com o trabalho de campo, como na web."""
+    if user.get("role") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Só o administrador pode fazer isso.",
+        )
+    return user

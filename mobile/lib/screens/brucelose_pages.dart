@@ -846,7 +846,7 @@ class _BruceloseDetailPageState extends State<BruceloseDetailPage> {
               escolherArquivo: widget.escolherArquivo,
             ),
           ],
-          if (v.pendente) ...[
+          if (v.pendente && !widget.api.ehOperador) ...[
             const SizedBox(height: 24),
             FilledButton.icon(
               key: const ValueKey('brucelose-confirm'),
