@@ -849,7 +849,7 @@ python tools/dump_schema_nuvem.py --baseline        # regenerar baseline + retra
 python tools/testar_baseline.py                     # validar que o baseline recria o schema
 python tools/gerar_hash_senha.py --usuario admin    # recuperar acesso perdido
 python tools/backup_banco.py                        # backup local do banco
-python tools/restaurar_banco.py <arquivo.zip>       # restaurar (schema de conferência)
+python tools/restaurar_banco.py <arquivo.dump>      # testar a restauração de um backup
 ```
 
 Forçar SQLite localmente: `AGROTOP_FORCE_SQLITE=1`.
@@ -926,17 +926,18 @@ Antes de migration **destrutiva** (`DROP`, `ALTER ... DROP COLUMN`, mudança de 
 O plano free do Supabase **não tem point-in-time recovery**. A rede de proteção é local:
 
 ```bash
-python tools/backup_banco.py                    # backup completo + verificação
-python tools/restaurar_banco.py <arquivo.zip>   # restaura em schema de conferência
+python tools/backup_banco.py                    # backup + teste de restauração
+python tools/restaurar_banco.py <arquivo.dump>  # testa de novo um arquivo guardado
 ```
 
-O backup é lido numa transação `REPEATABLE READ` (retrato coerente mesmo com o sistema
-em uso) e inclui **tudo**, até as fotos em `bytea` — diferente do backup em Excel do app,
-que as omite de propósito. Todo backup é verificado logo após ser gerado.
+O backup é um `pg_dump` do schema `public` (estrutura e dados, fotos e PDFs incluídos),
+feito com o Docker Desktop aberto. Todo arquivo é restaurado num Postgres descartável e tem
+a contagem de cada tabela comparada com a do banco no mesmo instante; só então é dado como
+bom. Nenhum banco real é escrito. Recuperar de verdade é um `pg_restore` num projeto novo
+(comando no topo de `tools/backup_banco.py`).
 
-A restauração cai por padrão num **schema de conferência descartável**, nunca por cima dos
-dados vivos. Testar a recuperação de tempos em tempos:
-`python tools/restaurar_banco.py <arquivo> --apagar-depois`.
+Os `.zip` gerados até 08/2026 são do formato anterior, cuja restauração deixou de funcionar
+quando o banco ganhou colunas novas. Não conte com eles: gere um backup novo.
 
 ⚠️ O arquivo contém todos os dados, **inclusive hashes de senha**. `backups/` está no
 `.gitignore` — mantenha assim e guarde uma cópia fora desta máquina.

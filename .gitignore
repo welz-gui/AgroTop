@@ -30,3 +30,5 @@ NOTAS_SESSAO.md
 # Nunca versionar. Guarde fora do repositório e, de preferência, com cópia
 # em outro dispositivo ou nuvem pessoal.
 backups/
+*.dump
+*.dump.parcial
