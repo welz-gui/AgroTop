@@ -96,6 +96,12 @@ class BackendApiTestCase(unittest.TestCase):
         return res.json()["access_token"]
 
 
+class TestDocumentacaoDaApi(BackendApiTestCase):
+    def test_documentacao_nao_e_publica(self):
+        for rota in ("/docs", "/redoc", "/openapi.json"):
+            self.assertEqual(self.client.get(rota).status_code, 404, rota)
+
+
 class TestHealthEndpoint(BackendApiTestCase):
     def test_health_endpoint_retorna_200_e_status_ok(self):
         res = self.client.get("/health")

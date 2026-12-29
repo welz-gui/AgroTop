@@ -12,6 +12,7 @@ import hashlib
 from urllib.parse import quote
 import json
 import logging
+import os
 import re
 import sqlite3
 from typing import Annotated, Any, Optional
@@ -216,6 +217,9 @@ app = FastAPI(
     version="1.0.0",
     description="API RESTful para integração com aplicativos mobile e serviços externos.",
     dependencies=[Depends(_contexto_da_requisicao)],
+    # Sem o esquema não há /docs nem /redoc: a lista das rotas não fica pública.
+    # Em desenvolvimento, AGROTOP_API_DOCS=1 religa os três.
+    openapi_url="/openapi.json" if os.environ.get("AGROTOP_API_DOCS") == "1" else None,
 )
 app.state.limiter = limiter
 
